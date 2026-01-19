@@ -1,0 +1,14 @@
+# Racketeer - Container Manager Service
+# WebSocket and async framework
+python-socketio[asyncio]>=5.10.0
+aiohttp>=3.9.0
+
+# Docker SDK
+docker>=7.0.0
+
+# Configuration and validation
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# Utilities
+python-dotenv>=1.0.0

@@ -1,0 +1,23 @@
+# Foundry - Project Management Service Dependencies
+
+# Web framework
+aiohttp>=3.9.0
+aiohttp-cors>=0.7.0
+
+# Database
+asyncpg>=0.29.0
+sqlalchemy[asyncio]>=2.0.0
+
+# Docker SDK
+docker>=7.0.0
+
+# Configuration and validation
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# HTTP client for inter-service communication
+httpx>=0.26.0
+
+# Utilities
+python-dotenv>=1.0.0
+aiofiles>=23.2.0

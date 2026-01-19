@@ -1,0 +1,21 @@
+# Doorman - Authentication Service Dependencies
+
+# Web framework
+aiohttp>=3.9.0
+aiohttp-cors>=0.7.0
+
+# Database
+asyncpg>=0.29.0
+sqlalchemy[asyncio]>=2.0.0
+
+# Configuration and validation
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# Authentication
+PyJWT>=2.8.0
+bcrypt>=4.1.0
+passlib[bcrypt]>=1.7.4
+
+# Utilities
+python-dotenv>=1.0.0

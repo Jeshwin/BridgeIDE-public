@@ -1,0 +1,232 @@
+services:
+  # =============================================================================
+  # DATABASE SERVICES
+  # =============================================================================
+
+  # User Database - PostgreSQL for Doorman (users, sessions, permissions)
+  users-db:
+    image: postgres:16-alpine
+    container_name: bridgeide-users-db
+    environment:
+      POSTGRES_USER: ${USERS_DB_USER:-doorman}
+      POSTGRES_PASSWORD: ${USERS_DB_PASSWORD:-doorman_secret}
+      POSTGRES_DB: ${USERS_DB_NAME:-users}
+    volumes:
+      - users-db-data:/var/lib/postgresql/data
+      - ./doorman/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - bridgeide-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${USERS_DB_USER:-doorman} -d ${USERS_DB_NAME:-users}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Projects Database - PostgreSQL for Foundry (projects, templates, metadata)
+  projects-db:
+    image: postgres:16-alpine
+    container_name: bridgeide-projects-db
+    environment:
+      POSTGRES_USER: ${PROJECTS_DB_USER:-foundry}
+      POSTGRES_PASSWORD: ${PROJECTS_DB_PASSWORD:-foundry_secret}
+      POSTGRES_DB: ${PROJECTS_DB_NAME:-projects}
+    volumes:
+      - projects-db-data:/var/lib/postgresql/data
+      - ./foundry/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5433:5432"
+    networks:
+      - bridgeide-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PROJECTS_DB_USER:-foundry} -d ${PROJECTS_DB_NAME:-projects}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # =============================================================================
+  # CORE SERVICES
+  # =============================================================================
+
+  # Doorman - Authentication & Authorization Service
+  doorman:
+    build:
+      context: ./doorman
+      dockerfile: Dockerfile
+    container_name: bridgeide-doorman
+    ports:
+      - "3334:3334"
+    environment:
+      - DOORMAN_PORT=3334
+      - DOORMAN_HOST=0.0.0.0
+      - DOORMAN_LOG_LEVEL=INFO
+      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-change_me_in_production}
+      - DOORMAN_JWT_ALGORITHM=HS256
+      - DOORMAN_JWT_EXPIRY_HOURS=24
+      - DOORMAN_DATABASE_URL=postgresql://${USERS_DB_USER:-doorman}:${USERS_DB_PASSWORD:-doorman_secret}@users-db:5432/${USERS_DB_NAME:-users}
+      - DOORMAN_CORS_ORIGINS=*
+    volumes:
+      - ./doorman:/app/doorman
+    depends_on:
+      users-db:
+        condition: service_healthy
+    networks:
+      - bridgeide-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3334/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Foundry - Project Creation & Management Service
+  foundry:
+    build:
+      context: ./foundry
+      dockerfile: Dockerfile
+    container_name: bridgeide-foundry
+    ports:
+      - "3335:3335"
+    environment:
+      - FOUNDRY_PORT=3335
+      - FOUNDRY_HOST=0.0.0.0
+      - FOUNDRY_LOG_LEVEL=INFO
+      - FOUNDRY_DATABASE_URL=postgresql://${PROJECTS_DB_USER:-foundry}:${PROJECTS_DB_PASSWORD:-foundry_secret}@projects-db:5432/${PROJECTS_DB_NAME:-projects}
+      - FOUNDRY_TEMPLATES_PATH=/app/templates
+      - FOUNDRY_PROJECTS_PATH=/app/projects
+      - FOUNDRY_DOCKER_SOCKET=unix:///var/run/docker.sock
+      - FOUNDRY_DOORMAN_URL=http://doorman:3334
+      - FOUNDRY_RACKETEER_URL=http://racketeer:3333
+      - FOUNDRY_CORS_ORIGINS=*
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./foundry:/app/foundry
+      - ./projects:/app/projects
+    depends_on:
+      projects-db:
+        condition: service_healthy
+      doorman:
+        condition: service_healthy
+    networks:
+      - bridgeide-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3335/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Racketeer - Container Manager Service
+  racketeer:
+    build:
+      context: ./racketeer
+      dockerfile: Dockerfile
+    container_name: bridgeide-racketeer
+    ports:
+      - "3333:3333"
+    environment:
+      - RACKETEER_PORT=3333
+      - RACKETEER_HOST=0.0.0.0
+      - RACKETEER_CORS_ORIGINS=*
+      - RACKETEER_DOCKER_SOCKET=unix:///var/run/docker.sock
+      - RACKETEER_LOG_LEVEL=INFO
+      - RACKETEER_DOORMAN_URL=http://doorman:3334
+      - RACKETEER_FOUNDRY_URL=http://foundry:3335
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./racketeer:/app/racketeer
+    depends_on:
+      doorman:
+        condition: service_healthy
+      foundry:
+        condition: service_healthy
+    networks:
+      - bridgeide-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3333/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # =============================================================================
+  # FRONTEND SERVICE
+  # =============================================================================
+
+  # Frontend - Next.js Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: bridgeide-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - NEXT_PUBLIC_RACKETEER_URL=http://localhost:3333
+      - NEXT_PUBLIC_DOORMAN_URL=http://localhost:3334
+      - NEXT_PUBLIC_FOUNDRY_URL=http://localhost:3335
+      - NEXT_TELEMETRY_DISABLED=1
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - frontend-node-modules:/app/node_modules
+    depends_on:
+      - racketeer
+      - doorman
+      - foundry
+    networks:
+      - bridgeide-network
+    restart: unless-stopped
+
+  # =============================================================================
+  # PROJECT CONTAINERS
+  # =============================================================================
+
+  # Example Project Container
+  example-project:
+    build:
+      context: ./projects/Example
+      dockerfile: Dockerfile
+    container_name: example-project
+    volumes:
+      - ./projects/Example:/workspace
+    networks:
+      - bridgeide-network
+    restart: unless-stopped
+
+  # TheRoost Project Container
+  theroost-project:
+    build:
+      context: ./projects/TheRoost
+      dockerfile: Dockerfile
+    container_name: theroost-project
+    volumes:
+      - ./projects/TheRoost:/workspace
+    networks:
+      - bridgeide-network
+    restart: unless-stopped
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  users-db-data:
+    driver: local
+  projects-db-data:
+    driver: local
+  frontend-node-modules:
+    driver: local
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  bridgeide-network:
+    driver: bridge

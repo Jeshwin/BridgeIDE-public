@@ -1,0 +1,346 @@
+"""WebSocket adapter for Socket.IO communication."""
+
+import socketio
+from typing import Dict, Optional
+
+from racketeer.services.container_service import ContainerService
+from racketeer.services.file_service import FileService
+from racketeer.services.terminal_service import TerminalService
+from racketeer.models.project import ProjectRegistry
+from racketeer.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+class WebSocketAdapter:
+    """Adapter for handling WebSocket events via Socket.IO."""
+
+    def __init__(
+        self,
+        sio: socketio.AsyncServer,
+        container_service: ContainerService,
+        file_service: FileService,
+        terminal_service: TerminalService,
+        project_registry: ProjectRegistry,
+    ):
+        """
+        Initialize WebSocket adapter.
+
+        Args:
+            sio: Socket.IO server instance
+            container_service: Container service
+            file_service: File service
+            terminal_service: Terminal service
+            project_registry: Project registry
+        """
+        self.sio = sio
+        self.container_service = container_service
+        self.file_service = file_service
+        self.terminal_service = terminal_service
+        self.project_registry = project_registry
+
+        # Track socket to project mapping
+        self.socket_projects: Dict[str, str] = {}
+
+        # Register event handlers
+        self._register_handlers()
+
+    def _register_handlers(self):
+        """Register all Socket.IO event handlers."""
+
+        @self.sio.event
+        async def connect(sid, environ, auth):
+            """Handle client connection."""
+            # Extract project from query parameters
+            query_string = environ.get('QUERY_STRING', '')
+            params = dict(param.split('=') for param in query_string.split('&') if '=' in param)
+            project_name = params.get('project', '')
+
+            logger.info(f"Client connecting: {sid}, project: {project_name}")
+
+            # Validate project exists
+            if not self.project_registry.project_exists(project_name):
+                logger.warning(f"Invalid project: {project_name}")
+                await self.sio.emit('folderError', f"Project '{project_name}' not found", room=sid)
+                await self.sio.disconnect(sid)
+                return False
+
+            # Store project association
+            self.socket_projects[sid] = project_name
+
+            # Start container on-demand
+            success = await self.container_service.start_container(project_name)
+            if not success:
+                logger.error(f"Failed to start container for project: {project_name}")
+                await self.sio.emit('folderError', f"Failed to start project container", room=sid)
+                await self.sio.disconnect(sid)
+                return False
+
+            logger.info(f"Client connected: {sid} -> {project_name}")
+            return True
+
+        @self.sio.event
+        async def disconnect(sid):
+            """Handle client disconnection."""
+            project_name = self.socket_projects.get(sid)
+            logger.info(f"Client disconnected: {sid}, project: {project_name}")
+
+            # Clean up socket-project mapping
+            if sid in self.socket_projects:
+                del self.socket_projects[sid]
+
+            # Note: We don't stop containers or close terminals on disconnect
+            # to support reconnection and multi-user scenarios
+
+        @self.sio.event
+        async def getFileContents(sid, client_file_path):
+            """
+            Read file contents.
+
+            Args:
+                sid: Socket ID
+                client_file_path: File path relative to project root
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            result = await self.file_service.read_file(project_name, client_file_path)
+            return result
+
+        @self.sio.event
+        async def updateFile(sid, client_file_path, new_content):
+            """
+            Write file contents.
+
+            Args:
+                sid: Socket ID
+                client_file_path: File path relative to project root
+                new_content: New file content
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                await self.sio.emit('fileError', "Not connected to a project", room=sid)
+                return
+
+            result = await self.file_service.write_file(project_name, client_file_path, new_content)
+            if not result["success"]:
+                error_msg = result.get("error", "Unknown error")
+                await self.sio.emit('fileError', error_msg, room=sid)
+
+        @self.sio.event
+        async def getProjectStructure(sid):
+            """
+            Get project directory structure.
+
+            Args:
+                sid: Socket ID
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            result = await self.file_service.get_project_structure(project_name)
+            return result.get("data", []) if result["success"] else []
+
+        @self.sio.event
+        async def addItem(sid, action):
+            """
+            Create new file or directory.
+
+            Args:
+                sid: Socket ID
+                action: Dictionary with itemPath and isDirectory
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            item_path = action.get('itemPath', '')
+            is_directory = action.get('isDirectory', False)
+
+            result = await self.file_service.create_item(project_name, item_path, is_directory)
+            return result.get("structure", []) if result["success"] else []
+
+        @self.sio.event
+        async def moveItem(sid, action):
+            """
+            Move/rename file or directory.
+
+            Args:
+                sid: Socket ID
+                action: Dictionary with itemPath and newItemPath
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            source_path = action.get('itemPath', '')
+            dest_path = action.get('newItemPath', '')
+
+            result = await self.file_service.move_item(project_name, source_path, dest_path)
+            return result.get("structure", []) if result["success"] else []
+
+        @self.sio.event
+        async def renameItem(sid, action):
+            """
+            Rename file or directory (same as move).
+
+            Args:
+                sid: Socket ID
+                action: Dictionary with itemPath and newItemPath
+            """
+            # Rename is the same as move
+            return await moveItem(sid, action)
+
+        @self.sio.event
+        async def deleteItem(sid, action):
+            """
+            Delete file or directory.
+
+            Args:
+                sid: Socket ID
+                action: Dictionary with itemPath
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            item_path = action.get('itemPath', '')
+
+            result = await self.file_service.delete_item(project_name, item_path)
+            return result.get("structure", []) if result["success"] else []
+
+        @self.sio.event
+        async def duplicateItem(sid, action):
+            """
+            Duplicate file or directory.
+
+            Args:
+                sid: Socket ID
+                action: Dictionary with itemPath
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            item_path = action.get('itemPath', '')
+
+            # Generate unique name for duplicate
+            new_path = await self.file_service.get_duplicate_name(project_name, item_path)
+            if not new_path:
+                return []
+
+            result = await self.file_service.duplicate_item(project_name, item_path, new_path)
+            return result.get("structure", []) if result["success"] else []
+
+        @self.sio.event
+        async def connectTerminal(sid, terminal_id, rows=None, cols=None):
+            """
+            Create new terminal session.
+
+            Args:
+                sid: Socket ID
+                terminal_id: Terminal ID
+                rows: Terminal height (optional)
+                cols: Terminal width (optional)
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            # Register output callback for this terminal
+            async def output_callback(term_id, data):
+                if data is None:
+                    # Terminal exited
+                    await self.sio.emit('terminalExited', term_id, room=sid)
+                else:
+                    # Terminal output
+                    await self.sio.emit('terminalOutput', {'id': term_id, 'data': data}, room=sid)
+
+            self.terminal_service.register_output_callback(terminal_id, output_callback)
+
+            # Create terminal
+            created_id = await self.terminal_service.create_terminal(
+                project_name,
+                terminal_id=terminal_id,
+                rows=rows,
+                cols=cols,
+            )
+
+            if created_id:
+                logger.info(f"Terminal connected: {terminal_id} for project {project_name}")
+                return {"success": True, "terminalId": created_id}
+            else:
+                logger.error(f"Failed to create terminal {terminal_id} for project {project_name}")
+                return {"success": False, "error": "Failed to create terminal"}
+
+        @self.sio.event
+        async def terminalInput(sid, data):
+            """
+            Send input to terminal.
+
+            Args:
+                sid: Socket ID
+                data: Dictionary with terminal id and input data
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False}
+
+            terminal_id = data.get('id', '')
+            input_data = data.get('data', '')
+
+            success = await self.terminal_service.write_input(terminal_id, input_data)
+            return {"success": success}
+
+        @self.sio.event
+        async def terminalResize(sid, data):
+            """
+            Resize terminal.
+
+            Args:
+                sid: Socket ID
+                data: Dictionary with terminal id, rows, and cols
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return
+
+            terminal_id = data.get('id', '')
+            rows = data.get('rows', 30)
+            cols = data.get('cols', 80)
+
+            await self.terminal_service.resize_terminal(terminal_id, rows, cols)
+
+        @self.sio.event
+        async def disconnectTerminal(sid, terminal_id):
+            """
+            Close terminal session.
+
+            Args:
+                sid: Socket ID
+                terminal_id: Terminal ID
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return
+
+            # Unregister callback
+            self.terminal_service.unregister_output_callback(terminal_id)
+
+            # Close terminal
+            await self.terminal_service.close_terminal(terminal_id)
+            logger.info(f"Terminal disconnected: {terminal_id}")
+
+    def get_project_for_socket(self, sid: str) -> Optional[str]:
+        """
+        Get project name for socket.
+
+        Args:
+            sid: Socket ID
+
+        Returns:
+            Project name or None
+        """
+        return self.socket_projects.get(sid)

@@ -1,0 +1,12 @@
+{
+  "Example": {
+    "container_name": "example-project",
+    "working_dir": "/workspace",
+    "image": "example-project:latest"
+  },
+  "TheRoost": {
+    "container_name": "theroost-project",
+    "working_dir": "/workspace",
+    "image": "theroost-project:latest"
+  }
+}
