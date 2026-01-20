@@ -176,7 +176,7 @@ services:
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/public:/app/public
-      - frontend-node-modules:/app/node_modules
+      # - frontend-node-modules:/app/node_modules
     depends_on:
       - racketeer
       - doorman
@@ -221,8 +221,8 @@ volumes:
     driver: local
   projects-db-data:
     driver: local
-  frontend-node-modules:
-    driver: local
+  # frontend-node-modules:
+  #   driver: local
 
 # =============================================================================
 # NETWORKS
