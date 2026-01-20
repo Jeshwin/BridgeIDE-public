@@ -34,14 +34,14 @@ BridgeIDE is a microservices-based platform that provides isolated development e
 
 ### Services
 
-| Service | Port | Description |
-|---------|------|-------------|
-| **Frontend** | 3000 | Next.js web application |
-| **Doorman** | 3334 | User authentication and authorization |
-| **Foundry** | 3335 | Project creation and management |
-| **Racketeer** | 3333 | Container management and WebSocket routing |
-| **Users DB** | 5432 | PostgreSQL database for user data |
-| **Projects DB** | 5433 | PostgreSQL database for project metadata |
+| Service         | Port | Description                                |
+| --------------- | ---- | ------------------------------------------ |
+| **Frontend**    | 3000 | Next.js web application                    |
+| **Doorman**     | 3334 | User authentication and authorization      |
+| **Foundry**     | 3335 | Project creation and management            |
+| **Racketeer**   | 3333 | Container management and WebSocket routing |
+| **Users DB**    | 5432 | PostgreSQL database for user data          |
+| **Projects DB** | 5433 | PostgreSQL database for project metadata   |
 
 ## Features
 
@@ -127,8 +127,10 @@ socket.on("connect", () => {
     });
 
     // Get project structure
-    socket.emit("getProjectStructure", (structure) => {
-        console.log("Project files:", structure);
+    socket.emit("getProjectStructure", (result) => {
+        if (result.success) {
+            console.log("Project files:", result.data);
+        }
     });
 
     // Create a terminal
@@ -145,6 +147,7 @@ socket.on("terminalOutput", (data) => {
 ## Technology Stack
 
 ### Backend Services
+
 - **Python 3.11**: Core language for Doorman, Foundry, and Racketeer
 - **FastAPI/aiohttp**: Async web frameworks
 - **python-socketio**: Socket.IO server for real-time communication
@@ -154,6 +157,7 @@ socket.on("terminalOutput", (data) => {
 - **PostgreSQL 16**: Database for users and projects
 
 ### Frontend
+
 - **Next.js**: React framework for the web application
 - **TypeScript**: Type-safe JavaScript
 
@@ -625,16 +629,16 @@ docker compose restart
 
 ## What's Different from Traditional Approaches
 
-| Feature              | Traditional Monolith | BridgeIDE                |
-| -------------------- | -------------------- | ------------------------ |
-| Architecture         | Single process       | Microservices            |
-| User authentication  | ❌                   | ✅ (Doorman)             |
-| Project management   | ❌                   | ✅ (Foundry)             |
-| Container isolation  | ❌                   | ✅ (Racketeer)           |
-| Multi-user support   | ❌                   | ✅                       |
-| Terminal persistence | ❌                   | ✅ (project-scoped)      |
-| Service separation   | ❌                   | ✅                       |
-| Scalability          | Limited              | Horizontal               |
+| Feature              | Traditional Monolith | BridgeIDE           |
+| -------------------- | -------------------- | ------------------- |
+| Architecture         | Single process       | Microservices       |
+| User authentication  | ❌                   | ✅ (Doorman)        |
+| Project management   | ❌                   | ✅ (Foundry)        |
+| Container isolation  | ❌                   | ✅ (Racketeer)      |
+| Multi-user support   | ❌                   | ✅                  |
+| Terminal persistence | ❌                   | ✅ (project-scoped) |
+| Service separation   | ❌                   | ✅                  |
+| Scalability          | Limited              | Horizontal          |
 
 ## Future Enhancements
 

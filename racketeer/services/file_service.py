@@ -15,7 +15,9 @@ logger = get_logger(__name__)
 class FileService:
     """Service for file operations in containers."""
 
-    def __init__(self, container_service: ContainerService, project_registry: ProjectRegistry):
+    def __init__(
+        self, container_service: ContainerService, project_registry: ProjectRegistry
+    ):
         """
         Initialize file service.
 
@@ -36,7 +38,7 @@ class FileService:
         Returns:
             Normalized path
         """
-        return file_path.lstrip('/')
+        return file_path.lstrip("/")
 
     async def read_file(self, project_name: str, file_path: str) -> Dict[str, Any]:
         """
@@ -70,7 +72,9 @@ class FileService:
             logger.error(f"Error reading file {project_name}:{file_path}: {error_msg}")
             return {"success": False, "error": error_msg}
 
-    async def write_file(self, project_name: str, file_path: str, content: str) -> Dict[str, Any]:
+    async def write_file(
+        self, project_name: str, file_path: str, content: str
+    ) -> Dict[str, Any]:
         """
         Write file contents.
 
@@ -90,7 +94,7 @@ class FileService:
         full_path = f"{project.working_dir}/{normalized_path}"
 
         # Encode content as base64 to handle special characters and newlines safely
-        content_b64 = base64.b64encode(content.encode('utf-8')).decode('ascii')
+        content_b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
 
         # Use base64 decode to write file
         command = f"echo '{content_b64}' | base64 -d > {full_path}"
@@ -124,7 +128,7 @@ class FileService:
 
         # Use find to list all files and directories
         # Output format: path relative to working_dir
-        command = f"cd {project.working_dir} && find . -print | sed 's|^./||' | grep -v '^\\.$'"
+        command = f'cd {project.working_dir} && find . -printf "%y\\t%p\\n"'
 
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
@@ -133,15 +137,21 @@ class FileService:
 
         if exit_code == 0:
             # Parse output into list of paths
-            paths = [line for line in stdout.strip().split('\n') if line]
-            logger.debug(f"Retrieved project structure for {project_name}: {len(paths)} items")
+            paths = [line for line in stdout.strip().split("\n") if line]
+            logger.debug(
+                f"Retrieved project structure for {project_name}: {len(paths)} items"
+            )
             return {"success": True, "data": paths}
         else:
             error_msg = stderr or "Failed to get project structure"
-            logger.error(f"Error getting project structure for {project_name}: {error_msg}")
+            logger.error(
+                f"Error getting project structure for {project_name}: {error_msg}"
+            )
             return {"success": False, "error": error_msg}
 
-    async def create_item(self, project_name: str, item_path: str, is_directory: bool) -> Dict[str, Any]:
+    async def create_item(
+        self, project_name: str, item_path: str, is_directory: bool
+    ) -> Dict[str, Any]:
         """
         Create file or directory.
 
@@ -172,19 +182,20 @@ class FileService:
         )
 
         if exit_code == 0:
-            logger.info(f"Created {'directory' if is_directory else 'file'}: {project_name}:{item_path}")
+            logger.info(
+                f"Created {'directory' if is_directory else 'file'}: {project_name}:{item_path}"
+            )
             # Get updated structure
             structure_result = await self.get_project_structure(project_name)
-            return {
-                "success": True,
-                "structure": structure_result.get("data", [])
-            }
+            return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to create item"
             logger.error(f"Error creating item {project_name}:{item_path}: {error_msg}")
             return {"success": False, "error": error_msg}
 
-    async def move_item(self, project_name: str, source_path: str, dest_path: str) -> Dict[str, Any]:
+    async def move_item(
+        self, project_name: str, source_path: str, dest_path: str
+    ) -> Dict[str, Any]:
         """
         Move/rename file or directory.
 
@@ -217,10 +228,7 @@ class FileService:
             logger.info(f"Moved item: {project_name}:{source_path} -> {dest_path}")
             # Get updated structure
             structure_result = await self.get_project_structure(project_name)
-            return {
-                "success": True,
-                "structure": structure_result.get("data", [])
-            }
+            return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to move item"
             logger.error(f"Error moving item {project_name}:{source_path}: {error_msg}")
@@ -256,16 +264,15 @@ class FileService:
             logger.info(f"Deleted item: {project_name}:{item_path}")
             # Get updated structure
             structure_result = await self.get_project_structure(project_name)
-            return {
-                "success": True,
-                "structure": structure_result.get("data", [])
-            }
+            return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to delete item"
             logger.error(f"Error deleting item {project_name}:{item_path}: {error_msg}")
             return {"success": False, "error": error_msg}
 
-    async def duplicate_item(self, project_name: str, source_path: str, dest_path: str) -> Dict[str, Any]:
+    async def duplicate_item(
+        self, project_name: str, source_path: str, dest_path: str
+    ) -> Dict[str, Any]:
         """
         Duplicate file or directory.
 
@@ -298,16 +305,17 @@ class FileService:
             logger.info(f"Duplicated item: {project_name}:{source_path} -> {dest_path}")
             # Get updated structure
             structure_result = await self.get_project_structure(project_name)
-            return {
-                "success": True,
-                "structure": structure_result.get("data", [])
-            }
+            return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to duplicate item"
-            logger.error(f"Error duplicating item {project_name}:{source_path}: {error_msg}")
+            logger.error(
+                f"Error duplicating item {project_name}:{source_path}: {error_msg}"
+            )
             return {"success": False, "error": error_msg}
 
-    async def get_duplicate_name(self, project_name: str, original_path: str) -> Optional[str]:
+    async def get_duplicate_name(
+        self, project_name: str, original_path: str
+    ) -> Optional[str]:
         """
         Generate a unique name for duplicated item.
 
@@ -324,7 +332,7 @@ class FileService:
 
         # Get directory and filename
         path_obj = Path(original_path)
-        directory = str(path_obj.parent) if path_obj.parent != Path('.') else ""
+        directory = str(path_obj.parent) if path_obj.parent != Path(".") else ""
         name = path_obj.stem
         extension = path_obj.suffix
 
