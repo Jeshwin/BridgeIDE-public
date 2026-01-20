@@ -52,16 +52,20 @@ class WebSocketAdapter:
         async def connect(sid, environ, auth):
             """Handle client connection."""
             # Extract project from query parameters
-            query_string = environ.get('QUERY_STRING', '')
-            params = dict(param.split('=') for param in query_string.split('&') if '=' in param)
-            project_name = params.get('project', '')
+            query_string = environ.get("QUERY_STRING", "")
+            params = dict(
+                param.split("=") for param in query_string.split("&") if "=" in param
+            )
+            project_name = params.get("project", "")
 
             logger.info(f"Client connecting: {sid}, project: {project_name}")
 
             # Validate project exists
             if not self.project_registry.project_exists(project_name):
                 logger.warning(f"Invalid project: {project_name}")
-                await self.sio.emit('folderError', f"Project '{project_name}' not found", room=sid)
+                await self.sio.emit(
+                    "folderError", f"Project '{project_name}' not found", room=sid
+                )
                 await self.sio.disconnect(sid)
                 return False
 
@@ -72,7 +76,9 @@ class WebSocketAdapter:
             success = await self.container_service.start_container(project_name)
             if not success:
                 logger.error(f"Failed to start container for project: {project_name}")
-                await self.sio.emit('folderError', f"Failed to start project container", room=sid)
+                await self.sio.emit(
+                    "folderError", f"Failed to start project container", room=sid
+                )
                 await self.sio.disconnect(sid)
                 return False
 
@@ -120,13 +126,15 @@ class WebSocketAdapter:
             """
             project_name = self.socket_projects.get(sid)
             if not project_name:
-                await self.sio.emit('fileError', "Not connected to a project", room=sid)
+                await self.sio.emit("fileError", "Not connected to a project", room=sid)
                 return
 
-            result = await self.file_service.write_file(project_name, client_file_path, new_content)
+            result = await self.file_service.write_file(
+                project_name, client_file_path, new_content
+            )
             if not result["success"]:
                 error_msg = result.get("error", "Unknown error")
-                await self.sio.emit('fileError', error_msg, room=sid)
+                await self.sio.emit("fileError", error_msg, room=sid)
 
         @self.sio.event
         async def getProjectStructure(sid):
@@ -141,7 +149,7 @@ class WebSocketAdapter:
                 return {"success": False, "error": "Not connected to a project"}
 
             result = await self.file_service.get_project_structure(project_name)
-            return result.get("data", []) if result["success"] else []
+            return result
 
         @self.sio.event
         async def addItem(sid, action):
@@ -156,11 +164,13 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
-            item_path = action.get('itemPath', '')
-            is_directory = action.get('isDirectory', False)
+            item_path = action.get("itemPath", "")
+            is_directory = action.get("isDirectory", False)
 
-            result = await self.file_service.create_item(project_name, item_path, is_directory)
-            return result.get("structure", []) if result["success"] else []
+            result = await self.file_service.create_item(
+                project_name, item_path, is_directory
+            )
+            return result
 
         @self.sio.event
         async def moveItem(sid, action):
@@ -175,11 +185,13 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
-            source_path = action.get('itemPath', '')
-            dest_path = action.get('newItemPath', '')
+            source_path = action.get("itemPath", "")
+            dest_path = action.get("newItemPath", "")
 
-            result = await self.file_service.move_item(project_name, source_path, dest_path)
-            return result.get("structure", []) if result["success"] else []
+            result = await self.file_service.move_item(
+                project_name, source_path, dest_path
+            )
+            return result
 
         @self.sio.event
         async def renameItem(sid, action):
@@ -206,10 +218,10 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
-            item_path = action.get('itemPath', '')
+            item_path = action.get("itemPath", "")
 
             result = await self.file_service.delete_item(project_name, item_path)
-            return result.get("structure", []) if result["success"] else []
+            return result
 
         @self.sio.event
         async def duplicateItem(sid, action):
@@ -224,15 +236,19 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
-            item_path = action.get('itemPath', '')
+            item_path = action.get("itemPath", "")
 
             # Generate unique name for duplicate
-            new_path = await self.file_service.get_duplicate_name(project_name, item_path)
+            new_path = await self.file_service.get_duplicate_name(
+                project_name, item_path
+            )
             if not new_path:
                 return []
 
-            result = await self.file_service.duplicate_item(project_name, item_path, new_path)
-            return result.get("structure", []) if result["success"] else []
+            result = await self.file_service.duplicate_item(
+                project_name, item_path, new_path
+            )
+            return result
 
         @self.sio.event
         async def connectTerminal(sid, terminal_id, rows=None, cols=None):
@@ -253,10 +269,12 @@ class WebSocketAdapter:
             async def output_callback(term_id, data):
                 if data is None:
                     # Terminal exited
-                    await self.sio.emit('terminalExited', term_id, room=sid)
+                    await self.sio.emit("terminalExited", term_id, room=sid)
                 else:
                     # Terminal output
-                    await self.sio.emit('terminalOutput', {'id': term_id, 'data': data}, room=sid)
+                    await self.sio.emit(
+                        "terminalOutput", {"id": term_id, "data": data}, room=sid
+                    )
 
             self.terminal_service.register_output_callback(terminal_id, output_callback)
 
@@ -269,10 +287,14 @@ class WebSocketAdapter:
             )
 
             if created_id:
-                logger.info(f"Terminal connected: {terminal_id} for project {project_name}")
+                logger.info(
+                    f"Terminal connected: {terminal_id} for project {project_name}"
+                )
                 return {"success": True, "terminalId": created_id}
             else:
-                logger.error(f"Failed to create terminal {terminal_id} for project {project_name}")
+                logger.error(
+                    f"Failed to create terminal {terminal_id} for project {project_name}"
+                )
                 return {"success": False, "error": "Failed to create terminal"}
 
         @self.sio.event
@@ -288,8 +310,8 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False}
 
-            terminal_id = data.get('id', '')
-            input_data = data.get('data', '')
+            terminal_id = data.get("id", "")
+            input_data = data.get("data", "")
 
             success = await self.terminal_service.write_input(terminal_id, input_data)
             return {"success": success}
@@ -307,9 +329,9 @@ class WebSocketAdapter:
             if not project_name:
                 return
 
-            terminal_id = data.get('id', '')
-            rows = data.get('rows', 30)
-            cols = data.get('cols', 80)
+            terminal_id = data.get("id", "")
+            rows = data.get("rows", 30)
+            cols = data.get("cols", 80)
 
             await self.terminal_service.resize_terminal(terminal_id, rows, cols)
 
