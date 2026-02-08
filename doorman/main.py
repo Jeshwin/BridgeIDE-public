@@ -1,19 +1,300 @@
-from aiohttp import web
+"""Doorman: Canvas OAuth and JWT."""
+
 import os
+from datetime import datetime
+from uuid import UUID
+
+from dotenv import load_dotenv
+load_dotenv()
+
+from aiohttp import web
+from aiohttp_cors import setup as cors_setup, ResourceOptions
+
+from auth_jwt import create_token, decode_token
+from canvas_client import CanvasAPI, CanvasOAuth2
+from config import CANVAS_SCOPE, settings
+from db import (
+    clear_user_refresh_token,
+    get_or_create_user_by_canvas,
+    get_user_by_id,
+    get_user_refresh_token,
+)
 
 
-async def health(request):
+def _oauth() -> CanvasOAuth2:
+    return CanvasOAuth2(
+        settings.canvas_base_url,
+        settings.canvas_client_id,
+        settings.canvas_client_secret,
+        settings.canvas_redirect_uri,
+    )
+
+
+def _redirect_with_cookie(location: str, user_id: str) -> web.Response:
+    r = web.HTTPFound(location=location)
+    r.set_cookie("bid_uid", user_id, max_age=365 * 24 * 3600, path="/", samesite="Lax", httponly=True)
+    return r
+
+
+async def health(_: web.Request) -> web.Response:
     return web.json_response({"status": "ok"})
 
 
-def create_app():
+async def auth_canvas_start(request: web.Request) -> web.Response:
+    bid_uid = request.cookies.get("bid_uid")
+    if bid_uid:
+        try:
+            user_id = UUID(bid_uid)
+            pair = await get_user_refresh_token(user_id)
+            if pair:
+                user_dict, refresh_token = pair
+                token_data = await _oauth().refresh_access_token(refresh_token)
+                access = token_data.get("access_token")
+                if access:
+                    await CanvasAPI(settings.canvas_base_url, access).get_current_user()
+                    jwt_token = create_token(user_id=user_id, email=user_dict["email"])
+                    return _redirect_with_cookie(f"{settings.frontend_url}/auth/callback?token={jwt_token}", str(user_id))
+        except Exception:
+            try:
+                await clear_user_refresh_token(UUID(bid_uid))
+            except (ValueError, Exception):
+                pass
+    return web.HTTPFound(location=_oauth().get_authorization_url(scope=CANVAS_SCOPE))
+
+
+async def auth_canvas_callback(request: web.Request) -> web.Response:
+    code = request.query.get("code")
+    if not code:
+        raise web.HTTPBadRequest(text="Missing code")
+    try:
+        token_data = await _oauth().exchange_code_for_token(code)
+    except Exception as e:
+        raise web.HTTPBadRequest(text=f"Token exchange failed: {e}")
+    access = token_data.get("access_token")
+    if not access:
+        raise web.HTTPBadRequest(text="No access token")
+    try:
+        canvas_user = await CanvasAPI(settings.canvas_base_url, access).get_current_user()
+    except Exception as e:
+        raise web.HTTPBadRequest(text=f"Failed to get user: {e}")
+    canvas_id = canvas_user.get("id")
+    if not canvas_id:
+        raise web.HTTPBadRequest(text="Invalid user response")
+    user = await get_or_create_user_by_canvas(
+        canvas_id=int(canvas_id),
+        email=canvas_user.get("primary_email") or canvas_user.get("login_id") or canvas_user.get("email"),
+        name=canvas_user.get("name"),
+        avatar_url=canvas_user.get("avatar_url"),
+        refresh_token=token_data.get("refresh_token"),
+    )
+    jwt_token = create_token(user_id=UUID(user["id"]), email=user["email"])
+    return _redirect_with_cookie(f"{settings.frontend_url}/auth/callback?token={jwt_token}", user["id"])
+
+
+async def me(request: web.Request) -> web.Response:
+    token = request.headers.get("Authorization")
+    if token and token.startswith("Bearer "):
+        token = token.split(" ", 1)[1]
+    if not token:
+        token = request.query.get("token")
+    if not token:
+        raise web.HTTPUnauthorized(text="Missing token")
+    payload = decode_token(token)
+    if not payload:
+        raise web.HTTPUnauthorized(text="Invalid token")
+    try:
+        user_id = UUID(payload["sub"])
+    except (ValueError, KeyError):
+        raise web.HTTPUnauthorized(text="Invalid token")
+    user = await get_user_by_id(user_id)
+    if not user:
+        raise web.HTTPUnauthorized(text="User not found")
+    return web.json_response(user)
+
+
+def _bearer_token(request: web.Request) -> str | None:
+    auth = request.headers.get("Authorization")
+    if auth and auth.startswith("Bearer "):
+        return auth.split(" ", 1)[1]
+    return request.query.get("token")
+
+
+async def _require_user(request: web.Request) -> tuple[UUID, dict]:
+    token = _bearer_token(request)
+    if not token:
+        raise web.HTTPUnauthorized(text="Missing token")
+    payload = decode_token(token)
+    if not payload:
+        raise web.HTTPUnauthorized(text="Invalid token")
+    try:
+        user_id = UUID(payload["sub"])
+    except (ValueError, KeyError):
+        raise web.HTTPUnauthorized(text="Invalid token")
+    user = await get_user_by_id(user_id)
+    if not user:
+        raise web.HTTPUnauthorized(text="User not found")
+    return user_id, user
+
+
+async def _canvas_api_for_user(user_id: UUID) -> CanvasAPI:
+    pair = await get_user_refresh_token(user_id)
+    if not pair:
+        raise web.HTTPUnauthorized(text="No Canvas session; sign in again")
+    _, refresh_token = pair
+    try:
+        token_data = await _oauth().refresh_access_token(refresh_token)
+    except Exception:
+        await clear_user_refresh_token(user_id)
+        raise web.HTTPUnauthorized(text="Canvas session expired; sign in again")
+    access = token_data.get("access_token")
+    if not access:
+        raise web.HTTPUnauthorized(text="Canvas session invalid; sign in again")
+    return CanvasAPI(settings.canvas_base_url, access)
+
+
+def _format_due(s: str | None) -> str:
+    if not s:
+        return "—"
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).strftime("%B %d, %Y %I:%M %p")
+    except Exception:
+        return s or "—"
+
+
+def _role_from_enrollments(enrollments: list, canvas_id: int) -> str:
+    cid = str(canvas_id)
+    for e in enrollments:
+        if str(e.get("user_id")) != cid:
+            continue
+        t = (e.get("type") or e.get("role") or "") or ""
+        if "Teacher" in t or "Designer" in t:
+            return "Teacher"
+        if "Ta" in t:
+            return "TA"
+        if "Student" in t:
+            return "Student"
+        if "Observer" in t:
+            return "Observer"
+    return "—"
+
+
+def _group_ids(e: dict) -> list[int]:
+    gids = e.get("group_ids") or (e.get("user") or {}).get("group_ids") or []
+    return [int(x) for x in gids if x is not None]
+
+
+async def api_courses(request: web.Request) -> web.Response:
+    _, user = await _require_user(request)
+    canvas_id = user.get("canvas_id")
+    if not canvas_id:
+        raise web.HTTPUnauthorized(text="No Canvas account linked")
+    api = await _canvas_api_for_user(UUID(user["id"]))
+    try:
+        courses = await api.get_user_courses()
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+    result = []
+    for c in courses:
+        cid = c.get("id")
+        if cid is None:
+            continue
+        try:
+            enrollments = await api.get_course_enrollments(int(cid))
+            role = _role_from_enrollments(enrollments, canvas_id)
+        except Exception:
+            role = "—"
+        result.append({
+            "id": cid,
+            "name": c.get("name") or c.get("course_code") or "Course",
+            "course_code": c.get("course_code"),
+            "role": role,
+        })
+    return web.json_response(result)
+
+
+async def api_course_detail(request: web.Request) -> web.Response:
+    _, user = await _require_user(request)
+    canvas_id = user.get("canvas_id")
+    if not canvas_id:
+        raise web.HTTPUnauthorized(text="No Canvas account linked")
+    try:
+        course_id = int(request.match_info["course_id"])
+    except (ValueError, KeyError):
+        raise web.HTTPBadRequest(text="Invalid course id")
+    api = await _canvas_api_for_user(UUID(user["id"]))
+    try:
+        course = await api.get_course(course_id)
+        assignments = await api.get_course_assignments(course_id)
+        enrollments = await api.get_course_enrollments(course_id, include_group_ids=True)
+        users = {u["id"]: u for u in await api.get_course_users(course_id)}
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+
+    my_gids: set[int] = set()
+    for e in enrollments:
+        if str(e.get("user_id")) == str(canvas_id):
+            my_gids.update(_group_ids(e))
+    my_group_names: dict[int, str] = {}
+    try:
+        for g in await api.get_current_user_groups():
+            if int(g.get("course_id") or 0) == course_id:
+                gid = int(g["id"])
+                my_gids.add(gid)
+                my_group_names[gid] = g.get("name") or f"Group {gid}"
+    except Exception:
+        pass
+
+    is_teacher = _role_from_enrollments(
+        [e for e in enrollments if str(e.get("user_id")) == str(canvas_id)],
+        canvas_id,
+    ) == "Teacher"
+
+    rows = []
+    for a in assignments:
+        due_at = _format_due(a.get("due_at"))
+        gcid = a.get("group_category_id")
+        group_name = "—"
+        if gcid:
+            try:
+                for g in await api.get_group_category_groups(gcid):
+                    gid = int(g["id"]) if g.get("id") is not None else None
+                    if gid and gid in my_gids:
+                        group_name = g.get("name") or my_group_names.get(gid) or f"Group {gid}"
+                        break
+            except Exception:
+                pass
+            if group_name == "—" and my_gids and my_group_names:
+                for gid in my_gids:
+                    if gid in my_group_names:
+                        group_name = my_group_names[gid]
+                        break
+        rows.append({
+            "id": a.get("id"),
+            "name": a.get("name") or "Assignment",
+            "due_at": due_at,
+            "group_name": group_name,
+        })
+    return web.json_response({
+        "course": {"id": course.get("id"), "name": course.get("name") or course.get("course_code") or "Course", "course_code": course.get("course_code")},
+        "assignments": rows,
+        "is_teacher": is_teacher,
+    })
+
+
+def create_app() -> web.Application:
     app = web.Application()
+    origins = [s.strip() for s in settings.doorman_cors_origins.split(",") if s.strip()]
+    opts = ResourceOptions(allow_credentials=True, expose_headers="*", allow_headers="*")
+    defaults = {"*": opts} if "*" in origins else {o: opts for o in origins}
+    cors_setup(app, defaults=defaults)
     app.router.add_get("/health", health)
+    app.router.add_get("/auth/canvas", auth_canvas_start)
+    app.router.add_get("/auth/canvas/callback", auth_canvas_callback)
+    app.router.add_get("/me", me)
+    app.router.add_get("/api/courses", api_courses)
+    app.router.add_get("/api/courses/{course_id}", api_course_detail)
     return app
 
 
 if __name__ == "__main__":
-    host = os.getenv("DOORMAN_HOST", "0.0.0.0")
-    port = int(os.getenv("DOORMAN_PORT", "3334"))
-    app = create_app()
-    web.run_app(app, host=host, port=port)
+    web.run_app(create_app(), host=settings.doorman_host, port=settings.doorman_port)
