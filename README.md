@@ -212,6 +212,14 @@ DOORMAN_JWT_EXPIRY_HOURS=24
 # General
 NODE_ENV=development
 ```
+**Doorman Configuration**: Change '.env.example' to '.env'
+
+**Generating Doorman secrets** (required for production):
+
+```bash
+pip install cryptography  # if needed
+python3 -c "import secrets; from cryptography.fernet import Fernet; print('DOORMAN_SECRET_KEY=' + secrets.token_hex(32)); print('DOORMAN_TOKEN_ENCRYPTION_KEY=' + Fernet.generate_key().decode())"
+```
 
 ## Socket.IO API
 
@@ -626,6 +634,17 @@ docker compose stop
 # Restart services
 docker compose restart
 ```
+
+### Full wipe (reset databases)
+
+To reset **all** data (users, projects DBs) and get a clean schema from `init.sql`:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+This deletes the Docker volumes, so on the next `up` the databases start empty and run the init scripts again.
 
 ## What's Different from Traditional Approaches
 
