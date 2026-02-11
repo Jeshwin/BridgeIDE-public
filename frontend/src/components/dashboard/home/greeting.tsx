@@ -1,32 +1,28 @@
 "use client";
 
-import {useEffect, useState} from "react";
+import { useEffect, useState } from "react";
+import { useUser } from "@/hooks/use-user";
 
 export default function Greeting() {
-    const [timeOfDay, setTimeOfDay] = useState<string>();
+  const { user } = useUser();
+  const [timeOfDay, setTimeOfDay] = useState<string>();
 
-    useEffect(() => {
-        const updateTimeOfDay = () => {
-            const currentHour = new Date().getHours();
-            if (currentHour < 12) {
-                setTimeOfDay("Morning");
-            } else if (currentHour < 18) {
-                setTimeOfDay("Afternoon");
-            } else {
-                setTimeOfDay("Evening");
-            }
-        };
+  useEffect(() => {
+    const updateTimeOfDay = () => {
+      const h = new Date().getHours();
+      if (h < 12) setTimeOfDay("Morning");
+      else if (h < 18) setTimeOfDay("Afternoon");
+      else setTimeOfDay("Evening");
+    };
+    updateTimeOfDay();
+    const interval = setInterval(updateTimeOfDay, 60 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
 
-        updateTimeOfDay();
-
-        // Optional: Update the time of day dynamically every hour
-        const interval = setInterval(updateTimeOfDay, 60 * 60 * 1000);
-        return () => clearInterval(interval);
-    }, []);
-
-    return (
-        <div className="text-5xl">
-            Good {timeOfDay}, Jeshwin
-        </div>
-    );
+  const name = user?.display_name || user?.username || "";
+  return (
+    <div className="text-5xl">
+      Good {timeOfDay}{name ? `, ${name}` : ""}
+    </div>
+  );
 }

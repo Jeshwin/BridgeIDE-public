@@ -1,93 +1,70 @@
-import CreateProjectButton from "@/components/dashboard/createproject";
-import Greeting from "@/components/dashboard/home/greeting";
-import ProjectCard from "@/components/dashboard/projectcard";
-import {
-    CppIcon,
-    NodeJSIcon,
-    PythonIcon,
-} from "@/components/icons/languages/icons";
-import {Button} from "@/components/ui/button";
-import {BookOpen, PartyPopper, Plus, Users} from "lucide-react";
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-
-// Sample Data
-const projectData = [
-    {
-        title: "Sirexa",
-        language: PythonIcon,
-        lastUpdated: new Date("December 25, 2024"),
-        size: 4224216,
-    },
-    {
-        title: "Bitmap to PNG",
-        language: CppIcon,
-        lastUpdated: new Date("February 20, 2022"),
-        size: 167772,
-    },
-    {
-        title: "Valorant Lite",
-        language: NodeJSIcon,
-        lastUpdated: new Date("January 2, 2025"),
-        size: 25002048,
-    },
-];
-
-const gettingStarted = [
-    {
-        action: "Join an event",
-        icon: PartyPopper,
-        href: "/events",
-    },
-    {
-        action: "Find other users",
-        icon: Users,
-        href: "/people",
-    },
-    {
-        action: "Read the docs",
-        icon: BookOpen,
-        href: "/docs",
-    },
-];
+import { BookOpen, ChevronRight, Loader2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardHeader } from "@/components/ui/card";
+import Greeting from "@/components/dashboard/home/greeting";
+import { fetchCourses, type Course } from "@/lib/doorman";
+import { errMsg } from "@/lib/utils";
 
 export default function HomePage() {
-    return (
+  const [courses, setCourses] = useState<Course[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchCourses().then(setCourses).catch((e) => setError(errMsg(e)));
+  }, []);
+
+  return (
+    <div>
+      <Greeting />
+      {error && <p className="text-destructive mt-2">{error}</p>}
+      {!error && courses === null && (
+        <div className="flex items-center gap-2 mt-4 text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+          Loading courses…
+        </div>
+      )}
+      {!error && courses && (
         <>
-            <div>
-                <Greeting />
-                <div className="text-xl ml-1 mt-1">
-                    What would you like to do today?
-                </div>
-            </div>
-            <div>
-                <div className="flex justify-between mb-4">
-                    <div className="text-3xl">Recent Projects</div>
-                    <div className="flex space-x-4">
-                        <Link href="/projects">
-                            <Button variant="outline">See All</Button>
+          <p className="text-muted-foreground mt-1">Select a course to view assignments.</p>
+          <div className="mt-6">
+            <h2 className="text-xl font-semibold mb-3">Courses</h2>
+            {courses.length === 0 ? (
+              <p className="text-muted-foreground">No courses</p>
+            ) : (
+              <ul className="space-y-2">
+                {courses.map((c) => (
+                  <li key={c.id}>
+                    <Card className="transition-colors hover:bg-muted/50">
+                      <CardHeader className="py-4 px-6 flex flex-row items-center justify-between gap-2">
+                        <Link
+                          href={`/courses/${c.id}`}
+                          className="flex min-w-0 flex-1 items-center gap-3"
+                        >
+                          <BookOpen className="size-5 shrink-0 text-muted-foreground" />
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{c.name}</p>
+                            {c.course_code && (
+                              <p className="text-sm text-muted-foreground truncate">{c.course_code}</p>
+                            )}
+                          </div>
+                          <Badge variant="secondary" className="shrink-0">
+                            {c.role}
+                          </Badge>
+                          <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
                         </Link>
-                        <CreateProjectButton />
-                    </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                    {projectData.map((project, index) => (
-                        <ProjectCard key={index} project={project} />
-                    ))}
-                </div>
-            </div>
-            <div>
-                <div className="text-2xl mb-4">Getting Started</div>
-                <div className="flex gap-x-4 flex-wrap">
-                    {gettingStarted.map((action, index) => (
-                        <Link key={index} href={action.href}>
-                            <Button variant="outline">
-                                <action.icon />
-                                {action.action}
-                            </Button>
-                        </Link>
-                    ))}
-                </div>
-            </div>
+                      </CardHeader>
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </>
-    );
+      )}
+    </div>
+  );
 }

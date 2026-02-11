@@ -63,17 +63,23 @@ services:
       - DOORMAN_PORT=3334
       - DOORMAN_HOST=0.0.0.0
       - DOORMAN_LOG_LEVEL=INFO
-      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-change_me_in_production}
       - DOORMAN_JWT_ALGORITHM=HS256
       - DOORMAN_JWT_EXPIRY_HOURS=24
       - DOORMAN_DATABASE_URL=postgresql://${USERS_DB_USER:-doorman}:${USERS_DB_PASSWORD:-doorman_secret}@users-db:5432/${USERS_DB_NAME:-users}
       - DOORMAN_CORS_ORIGINS=*
+      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
+      - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
+      - CANVAS_BASE_URL=https://bridge-canvas.duckdns.org
+      - CANVAS_CLIENT_ID=10000000000003
+      - CANVAS_REDIRECT_URI=http://localhost:3000/api/doorman/auth/canvas/callback
+      - CANVAS_CLIENT_SECRET=${CANVAS_CLIENT_SECRET:-}
+      - FRONTEND_URL=http://localhost:3000
     volumes:
       - ./doorman:/app/doorman
     depends_on:
       users-db:
         condition: service_healthy
-    networks:
+    networks: 
       - bridgeide-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3334/health"]

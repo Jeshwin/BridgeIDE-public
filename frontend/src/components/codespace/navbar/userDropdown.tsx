@@ -1,6 +1,8 @@
 "use client";
 
-import {Button} from "@/components/ui/button";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -10,73 +12,69 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {CircleQuestionMark, LogOut, Settings2, Sparkles, User} from "lucide-react";
-import {useRouter} from "next/navigation";
-import {useEffect, useState} from "react";
-import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
-import Link from "next/link";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { LogOut, Settings2 } from "lucide-react";
+import { useUser } from "@/hooks/use-user";
+import { removeAccessToken } from "@/lib/auth";
 
+function initials(name: string | null, username: string): string {
+    if (name) {
+        const parts = name.trim().split(/\s+/);
+        if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase().slice(0, 2);
+        if (parts[0]) return parts[0].slice(0, 2).toUpperCase();
+    }
+    return username.slice(0, 2).toUpperCase();
+}
 
 export default function UserDropdown() {
-    const avatarURL = "https://api.toucanny.net/avatar?userid=jprince2&w=256"
+    const router = useRouter();
+    const { user, loading } = useUser();
 
-    
+    const handleLogout = () => {
+        removeAccessToken();
+        router.push("/");
+    };
+
+    const displayName = user?.display_name || user?.username || "User";
+    const fallback = initials(user?.display_name ?? null, user?.username ?? "?");
 
     return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="size-10 p-2">
-                        <Avatar className="size-6 rounded-full">
-                            <AvatarImage
-                                src={avatarURL}
-                                alt={"Avatar"}
-                            />
-                            <AvatarFallback className="rounded-lg">
-                                CN
-                            </AvatarFallback>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="size-10 p-2">
+                    <Avatar className="size-6 rounded-full">
+                        <AvatarImage src={user?.avatar_url ?? undefined} alt="" />
+                        <AvatarFallback className="rounded-lg">{fallback}</AvatarFallback>
+                    </Avatar>
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="mx-2 w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg">
+                <DropdownMenuLabel className="p-0 font-normal">
+                    <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                        <Avatar className="size-8 rounded-full">
+                            <AvatarImage src={user?.avatar_url ?? undefined} alt="" />
+                            <AvatarFallback className="rounded-lg">{fallback}</AvatarFallback>
                         </Avatar>
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="mx-2 w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg">
-                    <DropdownMenuLabel className="p-0 font-normal">
-                        <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                            <Avatar className="size-8 rounded-full">
-                                <AvatarImage
-                                    src={avatarURL}
-                                    alt="Avatar"
-                                />
-                                <AvatarFallback className="rounded-lg">
-                                    CN
-                                </AvatarFallback>
-                            </Avatar>
-                            <div className="grid flex-1 text-left text-sm leading-tight">
-                                <span className="truncate font-semibold">
-                                    Jeshwin Prince
-                                </span>
-                                <span className="truncate text-xs">
-                                    @jprince2
-                                </span>
-                            </div>
+                        <div className="grid flex-1 text-left text-sm leading-tight min-w-0">
+                            <span className="truncate font-semibold">{loading ? "…" : displayName}</span>
+                            <span className="truncate text-xs text-muted-foreground">@{user?.username ?? "—"}</span>
                         </div>
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuGroup>
-                        
-                        <Link href="/account">
-                            <DropdownMenuItem>
-                                <Settings2 />
-                                Account
-                            </DropdownMenuItem>
-                        </Link>
-                        <DropdownMenuItem
-                            className="cursor-pointer"
-                            onClick={()=>{}}
-                        >
-                            <LogOut />
-                            Log Out
+                    </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                    <Link href="/account">
+                        <DropdownMenuItem>
+                            <Settings2 />
+                            Account
                         </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        )
+                    </Link>
+                    <DropdownMenuItem className="cursor-pointer" onClick={handleLogout}>
+                        <LogOut />
+                        Log Out
+                    </DropdownMenuItem>
+                </DropdownMenuGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
 }
