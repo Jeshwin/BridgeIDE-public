@@ -1,36 +1,30 @@
-import {NextRequest, NextResponse} from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-// 1. Specify protected and public routes
-const protectedRoutes = ["/codespace", "/home"];
-const publicRoutes = ["/register", "/login", "/"];
+const protectedRoutes = ["/codespace", "/home", "/account", "/projects", "/people", "/docs", "/courses"];
+const publicRoutes = ["/", "/auth/callback"];
 
 export default async function middleware(request: NextRequest) {
-    const response = NextResponse.next();
+  const response = NextResponse.next();
 
-    // 1. Check if the current route is protected or public
-    const path = request.nextUrl.pathname;
-    const isProtectedRoute = protectedRoutes.includes(path);
-    const isPublicRoute = publicRoutes.includes(path);
+  // 1. Check if the current route is protected or public
+  const path = request.nextUrl.pathname;
+  const isProtectedRoute = protectedRoutes.some((p) => path === p || path.startsWith(p + "/"));
+  const isPublicRoute = publicRoutes.some((p) => path === p || path.startsWith(p + "/"));
 
-    // 2. Check if the user is authenticated
-    const authenticated = true
+  // 2. Check if the user is authenticated
+  const hasAuth = !!request.cookies.get("auth_token")?.value;
 
-    console.log("Authenticated? ", authenticated);
+  // 3. Redirect to / if the user is not authenticated
+  if (isProtectedRoute && !hasAuth) {
+    return NextResponse.redirect(new URL("/", request.nextUrl));
+  }
 
-    // 3. Redirect to /login if the user is not authenticated
-    if (isProtectedRoute && !authenticated) {
-        return NextResponse.redirect(new URL("/login", request.nextUrl));
-    }
+  // 4. Redirect to /home if the user is authenticated on a public route (except callback)
+  if (isPublicRoute && hasAuth && path !== "/auth/callback") {
+    return NextResponse.redirect(new URL("/home", request.nextUrl));
+  }
 
-    // 4. Redirect to /codespace if the user is authenticated
-    if (isPublicRoute && authenticated) {
-        return NextResponse.redirect(new URL("/home", request.nextUrl));
-    }
-
-    return NextResponse.next();
+  return response;
 }
 
-// Routes Middleware should not run on
-export const config = {
-    matcher: ["/((?!api|_next/static|_next/image|.*\\.png$).*)"],
-};
+export const config = { matcher: ["/((?!api|_next/static|_next/image|.*\\.png$).*)"] };
