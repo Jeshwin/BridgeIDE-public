@@ -20,6 +20,10 @@ RUN apt-get update && apt-get install -y \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
+# Create non-root user for security
+RUN useradd -m -u 1000 devuser && chown devuser:devuser /workspace
+USER devuser
+
 # Set working directory
 WORKDIR /workspace
 

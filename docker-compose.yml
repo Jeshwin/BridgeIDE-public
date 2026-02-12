@@ -17,7 +17,7 @@ services:
     ports:
       - "5432:5432"
     networks:
-      - bridgeide-network
+      - infra-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${USERS_DB_USER:-doorman} -d ${USERS_DB_NAME:-users}"]
       interval: 10s
@@ -39,7 +39,7 @@ services:
     ports:
       - "5433:5432"
     networks:
-      - bridgeide-network
+      - infra-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PROJECTS_DB_USER:-foundry} -d ${PROJECTS_DB_NAME:-projects}"]
       interval: 10s
@@ -79,8 +79,8 @@ services:
     depends_on:
       users-db:
         condition: service_healthy
-    networks: 
-      - bridgeide-network
+    networks:
+      - infra-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3334/health"]
       interval: 30s
@@ -118,7 +118,7 @@ services:
       doorman:
         condition: service_healthy
     networks:
-      - bridgeide-network
+      - infra-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3335/health"]
       interval: 30s
@@ -152,7 +152,7 @@ services:
       foundry:
         condition: service_healthy
     networks:
-      - bridgeide-network
+      - infra-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3333/health"]
       interval: 30s
@@ -188,7 +188,7 @@ services:
       - doorman
       - foundry
     networks:
-      - bridgeide-network
+      - infra-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 30s
@@ -210,7 +210,11 @@ services:
     volumes:
       - ./projects/Example:/workspace
     networks:
-      - bridgeide-network
+      - sandbox-network
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
   # TheRoost Project Container
@@ -222,7 +226,11 @@ services:
     volumes:
       - ./projects/TheRoost:/workspace
     networks:
-      - bridgeide-network
+      - sandbox-network
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
 # =============================================================================
@@ -238,5 +246,9 @@ volumes:
 # NETWORKS
 # =============================================================================
 networks:
-  bridgeide-network:
+  infra-network:
     driver: bridge
+
+  sandbox-network:
+    driver: bridge
+    # No 'internal: true' — project containers need outbound internet (npm, pip, git)
