@@ -251,19 +251,21 @@ class WebSocketAdapter:
             return result
 
         @self.sio.event
-        async def connectTerminal(sid, terminal_id, rows=None, cols=None):
+        async def connectTerminal(sid, data):
             """
             Create new terminal session.
 
             Args:
                 sid: Socket ID
-                terminal_id: Terminal ID
-                rows: Terminal height (optional)
-                cols: Terminal width (optional)
+                data: Dictionary with terminal id, rows, and cols
             """
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
+
+            terminal_id = data.get("id", "")
+            rows = data.get("rows", None)
+            cols = data.get("cols", None)
 
             # Register output callback for this terminal
             async def output_callback(term_id, data):
@@ -336,17 +338,19 @@ class WebSocketAdapter:
             await self.terminal_service.resize_terminal(terminal_id, rows, cols)
 
         @self.sio.event
-        async def disconnectTerminal(sid, terminal_id):
+        async def disconnectTerminal(sid, data):
             """
             Close terminal session.
 
             Args:
                 sid: Socket ID
-                terminal_id: Terminal ID
+                data: Dictionary with terminal id
             """
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return
+
+            terminal_id = data.get("id", "") if isinstance(data, dict) else data
 
             # Unregister callback
             self.terminal_service.unregister_output_callback(terminal_id)

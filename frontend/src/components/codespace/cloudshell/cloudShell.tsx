@@ -1,8 +1,8 @@
 "use client";
 
 import {useContext, useEffect, useRef, useState} from "react";
-import {io} from "socket.io-client";
 import {ProjectContext} from "../projectContext";
+import type {Terminal} from "@xterm/xterm";
 
 const baseTheme = {
     black: "#64748b",
@@ -23,7 +23,7 @@ const baseTheme = {
     brightWhite: "#f8fafc",
 };
 
-function setTerminalTheme(colorscheme, terminal) {
+function setTerminalTheme(colorscheme: "dark" | "light", terminal: Terminal) {
     if (colorscheme == "dark") {
         const darkBg = `rgb(${getComputedStyle(
             document.documentElement
@@ -53,12 +53,13 @@ function setTerminalTheme(colorscheme, terminal) {
     }
 }
 
-export default function CloudShell({tabId}) {
+export default function CloudShell({tabId}: {tabId: string}) {
     const {socket} = useContext(ProjectContext);
     const [shellError, setShellError] = useState<string | null>(null);
 
-    const termRef = useRef(null);
-    const themeChangeRef = useRef(null);
+    const termRef = useRef<HTMLDivElement>(null);
+
+    if (!socket) return;
 
     // Listen to changes in the theme
     useEffect(() => {
@@ -83,23 +84,33 @@ export default function CloudShell({tabId}) {
     }, []);
 
     useEffect(() => {
+        if (!socket) return;
+
+        let destroyed = false;
+        let cleanupFn: (() => void) | undefined;
+
         const initTerminal = async () => {
             // Check window dimensions
             const containerHeight =
                 document.getElementById("custom-terminal-container")!
                     .clientHeight - 8; // -8 for margin
             const defaultTextHeight = 16 + 4; // in pixels, +4 for spacing
-            var terminalRows = Math.floor(
+            const terminalRows = Math.floor(
                 containerHeight / defaultTextHeight - 1
             );
 
             // Initialize Xterm.js and addons
             const {Terminal} = await import("@xterm/xterm");
             const {FitAddon} = await import("@xterm/addon-fit");
+
+            // If the effect was cleaned up before the async imports resolved, bail out
+            if (destroyed) return;
+
             const terminal = new Terminal({
                 cursorBlink: true,
                 cols: 25,
                 rows: terminalRows,
+                lineHeight: 1.5,
                 fontFamily: "var(--font-jetbrains-mono)",
                 theme: {
                     ...baseTheme,
@@ -112,6 +123,7 @@ export default function CloudShell({tabId}) {
             terminal.loadAddon(fitAddon);
 
             // Open the terminal in the 'terminal-container' div
+            if (!termRef.current) return;
             terminal.open(termRef.current);
             fitAddon.fit();
             // Resize shell on the back end
@@ -122,18 +134,26 @@ export default function CloudShell({tabId}) {
             });
 
             // Listen for the custom 'themechange' event
-            const handleThemeChange = (event) => {
+            const handleThemeChange = (event: CustomEvent<string>) => {
                 const currentTheme = event.detail;
-                setTerminalTheme(currentTheme, terminal);
+                setTerminalTheme(
+                    currentTheme == "dark" ? "dark" : "light",
+                    terminal
+                );
             };
 
-            themeChangeRef.current = handleThemeChange;
-            window.addEventListener("themechange", handleThemeChange);
+            window.addEventListener(
+                "themechange",
+                handleThemeChange as EventListener
+            );
 
             // Get initial theme
             const currentTheme =
                 document.documentElement.getAttribute("data-theme");
-            setTerminalTheme(currentTheme, terminal);
+            setTerminalTheme(
+                currentTheme === "dark" ? "dark" : "light",
+                terminal
+            );
 
             // Resize window in resize
             const handleResize = () => {
@@ -156,28 +176,6 @@ export default function CloudShell({tabId}) {
             if (terminalContainer) {
                 resizeObserver.observe(terminalContainer);
             }
-            // const ec2Ip = "ec2-13-57-246-174.us-west-1.compute.amazonaws.com";
-            // const port = "6060";
-            // const socket = new WebSocket(`ws://${ec2Ip}:${port}`);
-
-            // // Attach the WebSocket to Xterm.js
-            // terminal.onData((data) => {
-            //     fitAddon.fit();
-            //     socket.send(data);
-            // });
-
-            // // Handle WebSocket messages
-            // socket.onmessage = (event) => {
-            //     terminal.write(event.data);
-            // };
-
-            // // Create a Socket.IO connection with the username and project as query params
-            // const socket = io("http://localhost:5000", {
-            //     query: {
-            //         username: "johnny",
-            //         project: "appleseed",
-            //     },
-            // });
 
             // Create back end shell on mount
             socket.emit("connectTerminal", {id: tabId});
@@ -218,33 +216,34 @@ export default function CloudShell({tabId}) {
                     }
                 );
             });
-            // // Send empty char to show revived terminal
-            // socket.on("revived", () => {
-            //     socket.emit("terminalInput", {
-            //         id: tabId,
-            //         data: "",
-            //     });
-            // });
 
             // Display incoming server data on the terminal
             socket.on("terminalOutput", (val) => {
                 if (val.id === tabId) terminal.write(val.data);
             });
 
-            // Clean up the terminal and close the WebSocket on component unmount
-            return () => {
+            // Store cleanup so the effect's synchronous return can call it
+            cleanupFn = () => {
                 window.removeEventListener("resize", handleResize);
                 window.removeEventListener(
                     "themechange",
-                    themeChangeRef.current
+                    handleThemeChange as EventListener
                 );
-                // socket.close();
-                // socket.disconnect();
+                resizeObserver.disconnect();
+                terminal.dispose();
                 socket.emit("disconnectTerminal", {id: tabId});
             };
+
+            // If cleanup already ran before this async code finished, clean up immediately
+            if (destroyed) cleanupFn();
         };
-        if (!socket) return;
+
         initTerminal();
+
+        return () => {
+            destroyed = true;
+            cleanupFn?.();
+        };
     }, [tabId, socket]);
 
     return !shellError ? (

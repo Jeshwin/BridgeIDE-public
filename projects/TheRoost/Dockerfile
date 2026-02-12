@@ -19,12 +19,12 @@ RUN pip install --no-cache-dir poetry
 # Configure Poetry to not create virtual environments (we're in a container)
 RUN poetry config virtualenvs.create false
 
-# Create non-root user for security
-RUN useradd -m -u 1000 devuser && chown devuser:devuser /workspace
-USER devuser
-
 # Set working directory
 WORKDIR /workspace
+
+# Create non-root user for security
+RUN useradd -m devuser && chown devuser:devuser /workspace
+USER devuser
 
 # Keep container running
 CMD ["tail", "-f", "/dev/null"]
