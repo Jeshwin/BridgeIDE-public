@@ -61,7 +61,7 @@ class FileService:
         # Use cat to read file
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
-            f"cat {full_path}",
+            f'cat "{full_path}"',
         )
 
         if exit_code == 0:

@@ -6,7 +6,7 @@ import CloudShell from "@/components/codespace/cloudshell/cloudShell";
 import CodeEditor from "@/components/codespace/codemirror/codeEditor";
 import {useSearchParams} from "next/navigation";
 import {ProjectProvider} from "@/components/codespace/projectContext";
-import Navbar from "@/components/codespace/navbar/navbar";
+import Navbar from "@/app/(ide)/codespace/navbar";
 import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
 import {BedDouble, File, Terminal, Worm} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
@@ -33,7 +33,7 @@ export default function CodespacePage() {
 
     useEffect(() => {
         setInitialLayout({
-            direction: "row",
+            direction: "column",
             children: [
                 {
                     tabs: [
@@ -44,6 +44,7 @@ export default function CodespacePage() {
                         }),
                     ],
                     selectedIndex: 0,
+                    viewPercent: 75,
                 },
                 {
                     tabs: [
@@ -52,6 +53,7 @@ export default function CodespacePage() {
                         }),
                     ],
                     selectedIndex: 0,
+                    viewPercent: 25,
                 },
             ],
         });
@@ -68,7 +70,7 @@ export default function CodespacePage() {
         if (tab.name === "Shell") {
             return <CloudShell tabId={tab.id} />;
         }
-        return <div>Hai :3</div>
+        return <div>Hai :3</div>;
     };
 
     const renderTab = (tab: TabData) => (
