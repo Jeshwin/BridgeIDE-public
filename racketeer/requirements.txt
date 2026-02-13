@@ -12,3 +12,5 @@ pydantic-settings>=2.1.0
 
 # Utilities
 python-dotenv>=1.0.0
+PyJWT>=2.8.0
+

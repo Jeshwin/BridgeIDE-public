@@ -5,7 +5,7 @@ import {useState, useCallback, useEffect, useContext} from "react";
 import CodeMirror, {ViewUpdate} from "@uiw/react-codemirror";
 import {loadLanguage} from "@uiw/codemirror-extensions-langs";
 import {ChangeSet, Text} from "@codemirror/state";
-import {Update, rebaseUpdates} from "@codemirror/collab";
+import {Update, collab, rebaseUpdates} from "@codemirror/collab";
 
 import {myDarkTheme, myLightTheme} from "./themes";
 import {ProjectContext} from "../projectContext";

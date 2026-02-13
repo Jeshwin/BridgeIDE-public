@@ -199,24 +199,6 @@ export default function CloudShell({tabId}: {tabId: string}) {
                 );
             });
 
-            // Send empty char to start to show terminal
-            socket.on("connect", () => {
-                socket.emit(
-                    "terminalInput",
-                    {
-                        id: tabId,
-                        data: "",
-                    },
-                    (val: {success: boolean; data: string}) => {
-                        if (!val.success) {
-                            setShellError(val.data);
-                        } else {
-                            setShellError(null);
-                        }
-                    }
-                );
-            });
-
             // Display incoming server data on the terminal
             socket.on("terminalOutput", (val) => {
                 if (val.id === tabId) terminal.write(val.data);

@@ -4,6 +4,7 @@ import asyncio
 import signal
 import sys
 
+from racketeer.services.collab_manager import CollabManager
 import socketio
 import aiohttp.web
 
@@ -63,9 +64,12 @@ async def create_app():
     terminal_service = TerminalService(container_service, project_registry, settings)
     logger.info("Terminal service initialized")
 
+    # Initialize collab manager
+    collab_manager = CollabManager()
+
     # Create Socket.IO server
     sio = socketio.AsyncServer(
-        async_mode='aiohttp',
+        async_mode="aiohttp",
         cors_allowed_origins=settings.cors_origins,
         logger=False,  # Disable Socket.IO's own logging
         engineio_logger=False,
@@ -79,6 +83,7 @@ async def create_app():
         file_service,
         terminal_service,
         project_registry,
+        collab_manager,
     )
     logger.info("WebSocket adapter initialized")
 
@@ -92,7 +97,7 @@ async def create_app():
     async def health_check(request):
         return aiohttp.web.Response(text="OK")
 
-    app.router.add_get('/health', health_check)
+    app.router.add_get("/health", health_check)
 
     logger.info(f"Application created, listening on {settings.host}:{settings.port}")
 
@@ -159,5 +164,5 @@ def main():
         asyncio.run(cleanup())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -1,5 +1,8 @@
 """WebSocket adapter for Socket.IO communication."""
 
+from racketeer.utils.auth_jwt import decode_token
+from racketeer.services.collab_manager import CollabManager
+from racketeer.utils.color import _deterministic_color
 import socketio
 from typing import Dict, Optional
 
@@ -22,6 +25,7 @@ class WebSocketAdapter:
         file_service: FileService,
         terminal_service: TerminalService,
         project_registry: ProjectRegistry,
+        collab_manager: CollabManager,
     ):
         """
         Initialize WebSocket adapter.
@@ -38,9 +42,19 @@ class WebSocketAdapter:
         self.file_service = file_service
         self.terminal_service = terminal_service
         self.project_registry = project_registry
+        self.collab_manager = collab_manager
 
         # Track socket to project mapping
         self.socket_projects: Dict[str, str] = {}
+
+        # Track sockets, cursors, and files
+        self.socket_users: Dict[str, dict] = {}  # sid -> {user_id, display_name, color}
+        self.socket_files: Dict[
+            str, set
+        ] = {}  # file_key -> set of sids watching that file
+        self.sid_open_files: Dict[
+            str, set
+        ] = {}  # sid -> set of file_keys opened by this sid
 
         # Register event handlers
         self._register_handlers()
@@ -51,6 +65,23 @@ class WebSocketAdapter:
         @self.sio.event
         async def connect(sid, environ, auth):
             """Handle client connection."""
+            token = (auth or {}).get("token", "")
+            payload = decode_token(token)
+            if not payload:
+                return False  # reject connection
+            user_id = payload["sub"]
+            display_name = payload.get("display_name") or payload.get(
+                "email", "Unknown"
+            )
+            color = _deterministic_color(
+                user_id
+            )  # hash user_id → one of N preset hex colors
+            self.socket_users[sid] = {
+                "user_id": user_id,
+                "display_name": display_name,
+                "color": color,
+            }
+
             # Extract project from query parameters
             query_string = environ.get("QUERY_STRING", "")
             params = dict(
@@ -77,7 +108,7 @@ class WebSocketAdapter:
             if not success:
                 logger.error(f"Failed to start container for project: {project_name}")
                 await self.sio.emit(
-                    "folderError", f"Failed to start project container", room=sid
+                    "folderError", "Failed to start project container", room=sid
                 )
                 await self.sio.disconnect(sid)
                 return False
@@ -91,12 +122,126 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             logger.info(f"Client disconnected: {sid}, project: {project_name}")
 
-            # Clean up socket-project mapping
+            # Remove socket from socket_files entries and notify peers
+            user = self.socket_users.get(sid, {})
+            for file_set in self.socket_files.values():
+                if sid in file_set:
+                    for peer_sid in file_set - {sid}:
+                        await self.sio.emit(
+                            "removeCursor",
+                            {
+                                "user_id": user["user_id"],
+                            },
+                            room=peer_sid,
+                        )
+                    file_set.discard(sid)
+
+            # Clean up socket mapping
             if sid in self.socket_projects:
                 del self.socket_projects[sid]
+            if sid in self.socket_users:
+                del self.socket_users[sid]
+            if sid in self.sid_open_files:
+                del self.sid_open_files[sid]
 
             # Note: We don't stop containers or close terminals on disconnect
             # to support reconnection and multi-user scenarios
+
+        @self.sio.event
+        async def openFile(sid, file_path):
+            """
+            load file, register in collab_manager, add to socket_files
+
+            return {version, doc, cursors}
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"accepted": False, "error": "Not connected to a project"}
+            # Read current on-disk content
+            result = await self.file_service.read_file(project_name, file_path)
+            if not result["success"]:
+                return {"error": result["error"]}
+
+            # get_or_create: seeds from disk if first open, otherwise returns live state
+            doc_state = self.collab_manager.get_or_create_doc(
+                project_name, file_path, result["data"]
+            )
+
+            # Update socket file dict
+            file_key = f"{project_name}:{file_path}"
+            if file_key not in self.socket_files:
+                self.socket_files[file_key] = set()
+            self.socket_files[file_key].add(sid)
+
+            return {
+                "version": doc_state["version"],
+                "doc": doc_state["initial_document"],
+                "cursors": self.collab_manager.get_cursors(project_name, file_path),
+            }
+
+        @self.sio.event
+        async def pushUpdates(sid, file_path, client_version, updates):
+            """
+            Apply via collab_manager, persist to disk, broadcast pullUpdates to peers
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"accepted": False, "error": "Not connected to a project"}
+
+            file_key = f"{project_name}:{file_path}"
+            result = self.collab_manager.push_updates(
+                project_name, file_path, client_version, updates
+            )
+
+            if result["accepted"]:
+                # Broadcast to all other sids watching this file
+                peers = self.socket_files.get(file_key, set()) - {sid}
+                for peer_sid in peers:
+                    await self.sio.emit(
+                        "pullUpdates",
+                        {
+                            "file_path": file_path,
+                            "version": result["version"],
+                            "updates": updates,
+                        },
+                        room=peer_sid,
+                    )
+
+            return result
+
+        @self.sio.event
+        async def cursorUpdate(sid, file_path, anchor, head):
+            """
+            store cursor, broadcast to peers in socket_files[file_key]
+            """
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return
+
+            user = self.socket_users.get(sid, {})
+            file_key = f"{project_name}:{file_path}"
+
+            self.collab_manager.update_cursor(
+                project_name,
+                file_path,
+                user["user_id"],
+                {"anchor": anchor, "head": head},
+            )
+
+            peers = self.socket_files.get(file_key, set()) - {sid}
+            for peer_sid in peers:
+                await self.sio.emit(
+                    "cursorUpdate",
+                    {
+                        "file_path": file_path,
+                        "user_id": user["user_id"],
+                        "display_name": user["display_name"],
+                        "color": user["color"],
+                        "anchor": anchor,
+                        "head": head,
+                    },
+                    room=peer_sid,
+                )
 
         @self.sio.event
         async def getFileContents(sid, client_file_path):
