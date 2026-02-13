@@ -1,6 +1,3 @@
-from racketeer.services import file_service
-
-
 class CollabManager:
     """
     Tracks the authoritative document state for every open file.

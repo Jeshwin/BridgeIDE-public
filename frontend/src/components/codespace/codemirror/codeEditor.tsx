@@ -10,7 +10,7 @@ import {Update, collab, rebaseUpdates} from "@codemirror/collab";
 import {myDarkTheme, myLightTheme} from "./themes";
 import {ProjectContext} from "../projectContext";
 
-export default function CodeEditor({filePath}) {
+export default function CodeEditor({filePath}: {filePath: unknown}) {
     const {socket} = useContext(ProjectContext);
     const [value, setValue] = useState<string>();
     const [theme, setTheme] = useState("light");
@@ -23,8 +23,8 @@ export default function CodeEditor({filePath}) {
         );
 
         // Listen for the custom 'themechange' event
-        const handleThemeChange = (event: CustomEvent) => {
-            const currentTheme = event.detail;
+        const handleThemeChange = (event: Event) => {
+            const currentTheme = (event as CustomEvent).detail;
             setTheme(currentTheme);
         };
 
@@ -38,14 +38,18 @@ export default function CodeEditor({filePath}) {
     useEffect(() => {
         if (!socket) return;
         // Get file contents of current file
-        socket.emit("getFileContents", filePath, (val) => {
-            console.log("getFileContents", filePath, "=>", val);
-            if (val.success) {
-                setValue(val.data);
-            } else {
-                setFileError(val.data);
+        socket.emit(
+            "getFileContents",
+            filePath,
+            (val: {success: boolean; data: string}) => {
+                console.log("getFileContents", filePath, "=>", val);
+                if (val.success) {
+                    setValue(val.data);
+                } else {
+                    setFileError(val.data);
+                }
             }
-        });
+        );
 
         // Configure socket listeners
         socket.on("fileError", (errorMessage) => {
@@ -68,7 +72,7 @@ export default function CodeEditor({filePath}) {
             <CodeMirror
                 value={value}
                 onChange={onChange}
-                extensions={[loadLanguage("tsx")]}
+                extensions={[loadLanguage("tsx")!]}
                 theme={theme === "light" ? myLightTheme : myDarkTheme}
                 style={{
                     height: "100%", // Ensure full height
