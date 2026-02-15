@@ -1,88 +1,118 @@
 "use client";
 
-import {useState, useCallback, useEffect, useContext} from "react";
-
-import CodeMirror, {ViewUpdate} from "@uiw/react-codemirror";
+import {useEffect, useRef, useContext, useState} from "react";
+import {EditorView} from "@codemirror/view";
+import {EditorState, Compartment} from "@codemirror/state";
 import {loadLanguage} from "@uiw/codemirror-extensions-langs";
-import {ChangeSet, Text} from "@codemirror/state";
-import {Update, collab, rebaseUpdates} from "@codemirror/collab";
+import {basicSetup} from "@uiw/codemirror-extensions-basic-setup";
 
 import {myDarkTheme, myLightTheme} from "./themes";
 import {ProjectContext} from "../projectContext";
+import {collabExtension} from "./collabExtension";
+import {remoteCursors} from "./remoteCursors";
 
-export default function CodeEditor({filePath}: {filePath: unknown}) {
+export default function CodeEditor({filePath}: {filePath: string}) {
     const {socket} = useContext(ProjectContext);
-    const [value, setValue] = useState<string>();
-    const [theme, setTheme] = useState("light");
+    const containerRef = useRef<HTMLDivElement>(null);
+    const viewRef = useRef<EditorView | null>(null);
+    const themeCompartment = useRef(new Compartment());
     const [fileError, setFileError] = useState<string>();
 
+    // Theme switching via compartment reconfigure
     useEffect(() => {
-        // Set initial theme to data-theme of document
-        setTheme(
-            document.documentElement.getAttribute("data-theme") ?? "light"
-        );
-
-        // Listen for the custom 'themechange' event
         const handleThemeChange = (event: Event) => {
-            const currentTheme = (event as CustomEvent).detail;
-            setTheme(currentTheme);
+            const newTheme = (event as CustomEvent).detail as string;
+            if (viewRef.current) {
+                viewRef.current.dispatch({
+                    effects: themeCompartment.current.reconfigure(
+                        newTheme === "dark" ? myDarkTheme : myLightTheme
+                    ),
+                });
+            }
         };
-
         window.addEventListener("themechange", handleThemeChange);
-
-        return () => {
+        return () =>
             window.removeEventListener("themechange", handleThemeChange);
-        };
     }, []);
 
+    // Editor lifecycle: openFile → create EditorView → destroy on cleanup
     useEffect(() => {
-        if (!socket) return;
-        // Get file contents of current file
+        console.log("Hello!");
+
+        if (!socket || !containerRef.current) return;
+
+        let cancelled = false;
+
+        console.log("Hello!");
+
         socket.emit(
-            "getFileContents",
+            "openFile",
             filePath,
-            (val: {success: boolean; data: string}) => {
-                console.log("getFileContents", filePath, "=>", val);
-                if (val.success) {
-                    setValue(val.data);
-                } else {
-                    setFileError(val.data);
+            (
+                response:
+                    | {
+                          version: number;
+                          doc: string;
+                          cursors: Record<string, any>;
+                      }
+                    | {error: string}
+            ) => {
+                console.log("Hello!");
+                if (cancelled || !containerRef.current) return;
+
+                if ("error" in response) {
+                    setFileError(response.error);
+                    return;
                 }
+
+                console.dir(response);
+
+                const {version, doc} = response;
+                const initialTheme =
+                    document.documentElement.getAttribute("data-theme") ??
+                    "light";
+
+                const state = EditorState.create({
+                    doc,
+                    extensions: [
+                        basicSetup(),
+                        loadLanguage("tsx")!,
+                        themeCompartment.current.of(
+                            initialTheme === "dark" ? myDarkTheme : myLightTheme
+                        ),
+                        collabExtension(filePath, version, socket),
+                        remoteCursors(),
+                        EditorView.theme({
+                            "&": {height: "100%"},
+                            ".cm-scroller": {overflow: "auto"},
+                        }),
+                    ],
+                });
+
+                const view = new EditorView({
+                    state,
+                    parent: containerRef.current,
+                });
+                viewRef.current = view;
             }
         );
 
-        // Configure socket listeners
-        socket.on("fileError", (errorMessage) => {
-            setFileError(errorMessage);
-        });
+        return () => {
+            cancelled = true;
+            if (viewRef.current) {
+                viewRef.current.destroy();
+                viewRef.current = null;
+            }
+        };
     }, [filePath, socket]);
 
-    const onChange = useCallback(
-        (val: string, _viewUpdate: ViewUpdate) => {
-            setValue(val);
-            // Update the file on the back end
-            if (!socket) return;
-            socket.emit("updateFile", filePath, val);
-        },
-        [socket, filePath]
-    );
+    if (fileError) {
+        return (
+            <div className="bg-destructive text-destructive-foreground grid place-content-center text-center">
+                {fileError}
+            </div>
+        );
+    }
 
-    return !fileError ? (
-        <div className="h-full overflow-hidden">
-            <CodeMirror
-                value={value}
-                onChange={onChange}
-                extensions={[loadLanguage("tsx")!]}
-                theme={theme === "light" ? myLightTheme : myDarkTheme}
-                style={{
-                    height: "100%", // Ensure full height
-                    overflow: "auto", // Allow scrolling if content overflows
-                }}
-            />
-        </div>
-    ) : (
-        <div className="bg-destructive text-destructive-foreground grid place-content-center text-center">
-            {fileError}
-        </div>
-    );
+    return <div ref={containerRef} className="h-full overflow-hidden" />;
 }

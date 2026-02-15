@@ -1,5 +1,5 @@
 import {Suspense} from "react";
-import TopBar from "./topbar";
+import TopBar from "@/components/dashboard/topbar";
 
 export default function DashboardLayout({
     children,

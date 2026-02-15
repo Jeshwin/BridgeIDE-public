@@ -6,7 +6,7 @@ import CloudShell from "@/components/codespace/cloudshell/cloudShell";
 import CodeEditor from "@/components/codespace/codemirror/codeEditor";
 import {useSearchParams} from "next/navigation";
 import {ProjectProvider} from "@/components/codespace/projectContext";
-import Navbar from "@/app/(ide)/codespace/navbar";
+import Navbar from "@/components/codespace/navbar/navbar";
 import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
 import {BedDouble, File, Terminal, Worm} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
@@ -68,7 +68,7 @@ export default function CodespacePage() {
 
     const renderPane = (tab: TabData) => {
         if (tab.options.type === "editor") {
-            return <CodeEditor filePath={tab.options.projectPath} />;
+            return <CodeEditor filePath={tab.options.projectPath as string} />;
         }
         if (tab.name === "Shell") {
             return <CloudShell tabId={tab.id} />;
