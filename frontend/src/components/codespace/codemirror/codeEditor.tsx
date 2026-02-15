@@ -3,7 +3,7 @@
 import {useEffect, useRef, useContext, useState} from "react";
 import {EditorView} from "@codemirror/view";
 import {EditorState, Compartment} from "@codemirror/state";
-import {loadLanguage} from "@uiw/codemirror-extensions-langs";
+import {loadLanguageForFile} from "./languageLoader";
 import {basicSetup} from "@uiw/codemirror-extensions-basic-setup";
 
 import {myDarkTheme, myLightTheme} from "./themes";
@@ -16,6 +16,7 @@ export default function CodeEditor({filePath}: {filePath: string}) {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const themeCompartment = useRef(new Compartment());
+    const languageCompartment = useRef(new Compartment());
     const [fileError, setFileError] = useState<string>();
 
     // Theme switching via compartment reconfigure
@@ -76,7 +77,7 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                     doc,
                     extensions: [
                         basicSetup(),
-                        loadLanguage("tsx")!,
+                        languageCompartment.current.of([]),
                         themeCompartment.current.of(
                             initialTheme === "dark" ? myDarkTheme : myLightTheme
                         ),
@@ -94,6 +95,17 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                     parent: containerRef.current,
                 });
                 viewRef.current = view;
+
+                // Load language for syntax highlighting
+                loadLanguageForFile(filePath).then((langExt) => {
+                    if (!cancelled && viewRef.current) {
+                        viewRef.current.dispatch({
+                            effects: languageCompartment.current.reconfigure(
+                                langExt ?? []
+                            ),
+                        });
+                    }
+                });
             }
         );
 
