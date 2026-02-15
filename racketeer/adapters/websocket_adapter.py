@@ -173,9 +173,14 @@ class WebSocketAdapter:
                 self.socket_files[file_key] = set()
             self.socket_files[file_key].add(sid)
 
+            # Track which files this sid has open (for disconnect cleanup)
+            if sid not in self.sid_open_files:
+                self.sid_open_files[sid] = set()
+            self.sid_open_files[sid].add(file_key)
+
             return {
                 "version": doc_state["version"],
-                "doc": doc_state["initial_document"],
+                "doc": doc_state["doc"],
                 "cursors": self.collab_manager.get_cursors(project_name, file_path),
             }
 
@@ -194,6 +199,10 @@ class WebSocketAdapter:
             )
 
             if result["accepted"]:
+                # Persist to disk
+                doc = self.collab_manager.get_doc(project_name, file_path)
+                await self.file_service.write_file(project_name, file_path, doc)
+
                 # Broadcast to all other sids watching this file
                 peers = self.socket_files.get(file_key, set()) - {sid}
                 for peer_sid in peers:

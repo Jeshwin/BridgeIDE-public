@@ -1,8 +1,29 @@
+def apply_changes(doc: str, changes: list) -> str:
+    """Apply a serialised CodeMirror ChangeSet to a document string.
+
+    The ChangeSet toJSON() format is a flat array where each element is:
+      - int N          → retain N characters
+      - [delCount, *lines] → delete delCount chars, insert "\\n".join(lines)
+    """
+    pos = 0
+    result = []
+    for section in changes:
+        if isinstance(section, int):
+            result.append(doc[pos : pos + section])
+            pos += section
+        elif isinstance(section, list):
+            deleted = section[0]
+            pos += deleted
+            if len(section) > 1:
+                result.append("\n".join(section[1:]))
+    return "".join(result)
+
+
 class CollabManager:
     """
     Tracks the authoritative document state for every open file.
 
-    document_states: Dict[str, {"version": int, "initial_contents": str, "history": list[dict]}]
+    document_states: Dict[str, {"version": int, "doc": str, "history": list[dict]}]
     cursors:         Dict[str, Dict[str, dict]]   # file_key -> {user_id -> cursor_info}
     """
 
@@ -21,7 +42,7 @@ class CollabManager:
             return self.document_states[file_key]
 
         # Entry does not yet exist; create and return it
-        entry = {"version": 0, "initial_contents": initial_content, "history": []}
+        entry = {"version": 0, "doc": initial_content, "history": []}
         self.document_states[file_key] = entry
         return entry
 
@@ -39,24 +60,35 @@ class CollabManager:
              or {"accepted": False, "version": current_version, "updates": [missed_updates]}
         """
         file_key = f"{project_name}:{file_path}"
+        state = self.document_states[file_key]
 
-        # 1. Check version
-        if client_version <= self.document_states[file_key]["version"]:
-            missed_updates = self.document_states[file_key]["history"][client_version:]
+        # 1. Check version — reject only if client is strictly behind
+        if client_version < state["version"]:
             return {
                 "accepted": False,
-                "version": self.document_states[file_key]["version"],
-                "updates": missed_updates,
+                "version": state["version"],
+                "updates": state["history"][client_version:],
             }
 
+        # 2. Apply each update's changes to the running document
+        doc = state["doc"]
+        for update in updates:
+            doc = apply_changes(doc, update["changes"])
+        state["doc"] = doc
+
         # 3. Update history to include updates
-        self.document_states[file_key]["history"].extend(updates)
+        state["history"].extend(updates)
 
         # 4. Update version number
-        self.document_states[file_key]["version"] += len(updates)
+        state["version"] += len(updates)
 
         # 5. Return
-        return {"accepted": True, "version": self.document_states[file_key]["version"]}
+        return {"accepted": True, "version": state["version"]}
+
+    def get_doc(self, project_name: str, file_path: str) -> str:
+        """Return the current document text."""
+        file_key = f"{project_name}:{file_path}"
+        return self.document_states[file_key]["doc"]
 
     def get_updates_since(
         self, project_name: str, file_path: str, version: int
