@@ -10,9 +10,13 @@ from config import settings
 from models import User
 from token_store import decrypt_refresh_token, encrypt_refresh_token
 
-_db_url = settings.doorman_database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+_db_url = settings.doorman_database_url.replace(
+    "postgresql://", "postgresql+asyncpg://", 1
+)
 _engine = create_async_engine(_db_url, pool_size=5)
-_session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
+_session_factory = async_sessionmaker(
+    _engine, class_=AsyncSession, expire_on_commit=False
+)
 
 
 async def get_or_create_user_by_canvas(
@@ -45,7 +49,9 @@ async def get_or_create_user_by_canvas(
                 display_name=name or f"User {canvas_id}",
                 avatar_url=avatar_url,
                 canvas_id=canvas_id,
-                canvas_refresh_token=encrypt_refresh_token(refresh_token) if refresh_token else None,
+                canvas_refresh_token=encrypt_refresh_token(refresh_token)
+                if refresh_token
+                else None,
             )
             session.add(user)
             try:
@@ -56,6 +62,45 @@ async def get_or_create_user_by_canvas(
                 await session.rollback()
                 continue
         raise ValueError("Could not generate unique username")
+
+
+async def get_or_create_user_by_email(
+    email: str,
+    display_name: str,
+    user_id: UUID | None = None,
+) -> dict:
+    async with _session_factory() as session:
+        result = await session.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+        if user:
+            user.display_name = display_name or user.display_name
+            await session.commit()
+            await session.refresh(user)
+            return user.to_dict()
+
+        username_base = email.split("@")[0].replace(".", "_")[:90] or "devuser"
+        for suffix in range(1000):
+            username = username_base if suffix == 0 else f"{username_base}{suffix}"
+            new_user = User(
+                email=email,
+                username=username,
+                display_name=display_name or email.split("@")[0],
+                avatar_url=None,
+                canvas_id=None,
+                canvas_refresh_token=None,
+            )
+            if user_id is not None:
+                new_user.id = user_id
+            session.add(new_user)
+            try:
+                await session.commit()
+                await session.refresh(new_user)
+                return new_user.to_dict()
+            except IntegrityError:
+                await session.rollback()
+                user_id = None
+                continue
+        raise ValueError("Could not generate unique username for dev user")
 
 
 async def get_user_by_id(user_id: UUID) -> dict | None:

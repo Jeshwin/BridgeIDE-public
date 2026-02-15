@@ -143,6 +143,8 @@ services:
       - RACKETEER_LOG_LEVEL=INFO
       - RACKETEER_DOORMAN_URL=http://doorman:3334
       - RACKETEER_FOUNDRY_URL=http://foundry:3335
+      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
+      - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./racketeer:/app/racketeer

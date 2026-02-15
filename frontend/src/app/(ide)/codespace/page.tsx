@@ -10,6 +10,8 @@ import Navbar from "@/app/(ide)/codespace/navbar";
 import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
 import {BedDouble, File, Terminal, Worm} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
+import {getAccessToken} from "@/lib/auth";
+import {useUser} from "@/hooks/use-user";
 
 export default function CodespacePage() {
     const searchParams = useSearchParams();
@@ -22,6 +24,7 @@ export default function CodespacePage() {
         // Connect to the socket.io server
         const newSocket = io(`http://localhost:3333`, {
             query: {project: projectName},
+            auth: {token: getAccessToken()},
         });
 
         setSocket(newSocket);
