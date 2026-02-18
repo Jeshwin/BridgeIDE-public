@@ -1,6 +1,6 @@
 """Doorman configuration. All values from environment; no defaults."""
 
-from pydantic import field_validator
+# from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,5 +34,8 @@ class Settings(BaseSettings):
     doorman_port: int
     doorman_cors_origins: str
 
+    # Dev-only flag -- never set in production
+    dev_auth_bypass: bool
 
-settings = Settings()
+
+settings = Settings()  # type: ignore

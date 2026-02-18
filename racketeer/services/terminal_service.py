@@ -195,8 +195,15 @@ class TerminalService:
         # Auto-respawn: create new terminal with same ID
         logger.info(f"Auto-respawning terminal {session.terminal_id}")
 
+        # Preserve the callback before closing (create_terminal won't re-register it)
+        saved_callback = self.output_callbacks.get(session.terminal_id)
+
         # Close current session
         self._close_session(session)
+
+        # Re-register the callback so the new session can deliver output
+        if saved_callback:
+            self.output_callbacks[session.terminal_id] = saved_callback
 
         # Create new terminal with same ID
         new_term_id = await self.create_terminal(

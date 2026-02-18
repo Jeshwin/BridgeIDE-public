@@ -1,0 +1,13 @@
+# docker-compose.dev.yml
+# Development override — enables the dev auth bypass.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# WARNING: Never use this in production.
+
+services:
+  doorman:
+    environment:
+      - DEV_AUTH_BYPASS=true
+
+  frontend:
+    environment:
+      - NEXT_PUBLIC_DEV_AUTH_BYPASS=true

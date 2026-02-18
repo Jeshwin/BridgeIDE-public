@@ -1,10 +1,10 @@
 import {Suspense} from "react";
 import "./ide-theme.css";
 
-export default function IDELayout({children}) {
+export default function IDELayout({children}: {children: React.ReactNode}) {
     return (
-        <body className="w-screen overflow-hidden h-screen bg-muted">
+        <div className="w-screen overflow-hidden h-screen bg-muted">
             <Suspense>{children}</Suspense>
-        </body>
+        </div>
     );
 }

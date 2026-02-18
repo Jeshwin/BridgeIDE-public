@@ -1,7 +1,6 @@
 """File operations service via Docker exec."""
 
 import base64
-import json
 from pathlib import Path
 from typing import Optional, Dict, Any
 
@@ -61,7 +60,7 @@ class FileService:
         # Use cat to read file
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
-            f"cat {full_path}",
+            f'cat "{full_path}"',
         )
 
         if exit_code == 0:

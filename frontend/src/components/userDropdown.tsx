@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import {useRouter} from "next/navigation";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import {Button} from "@/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -12,15 +12,18 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { LogOut, Settings2 } from "lucide-react";
-import { useUser } from "@/hooks/use-user";
-import { removeAccessToken } from "@/lib/auth";
+import {Avatar, AvatarFallback, AvatarImage} from "@/components/ui/avatar";
+import {LogOut, Settings2} from "lucide-react";
+import {useUser} from "@/hooks/use-user";
+import {removeAccessToken} from "@/lib/auth";
 
 function initials(name: string | null, username: string): string {
     if (name) {
         const parts = name.trim().split(/\s+/);
-        if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase().slice(0, 2);
+        if (parts.length >= 2)
+            return (parts[0][0] + parts[parts.length - 1][0])
+                .toUpperCase()
+                .slice(0, 2);
         if (parts[0]) return parts[0].slice(0, 2).toUpperCase();
     }
     return username.slice(0, 2).toUpperCase();
@@ -28,7 +31,7 @@ function initials(name: string | null, username: string): string {
 
 export default function UserDropdown() {
     const router = useRouter();
-    const { user, loading } = useUser();
+    const {user, loading} = useUser();
 
     const handleLogout = () => {
         removeAccessToken();
@@ -36,15 +39,23 @@ export default function UserDropdown() {
     };
 
     const displayName = user?.display_name || user?.username || "User";
-    const fallback = initials(user?.display_name ?? null, user?.username ?? "?");
+    const fallback = initials(
+        user?.display_name ?? null,
+        user?.username ?? "?"
+    );
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="size-10 p-2">
                     <Avatar className="size-6 rounded-full">
-                        <AvatarImage src={user?.avatar_url ?? undefined} alt="" />
-                        <AvatarFallback className="rounded-lg">{fallback}</AvatarFallback>
+                        <AvatarImage
+                            src={user?.avatar_url ?? undefined}
+                            alt=""
+                        />
+                        <AvatarFallback className="rounded-lg">
+                            {fallback}
+                        </AvatarFallback>
                     </Avatar>
                 </Button>
             </DropdownMenuTrigger>
@@ -52,12 +63,21 @@ export default function UserDropdown() {
                 <DropdownMenuLabel className="p-0 font-normal">
                     <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                         <Avatar className="size-8 rounded-full">
-                            <AvatarImage src={user?.avatar_url ?? undefined} alt="" />
-                            <AvatarFallback className="rounded-lg">{fallback}</AvatarFallback>
+                            <AvatarImage
+                                src={user?.avatar_url ?? undefined}
+                                alt=""
+                            />
+                            <AvatarFallback className="rounded-lg">
+                                {fallback}
+                            </AvatarFallback>
                         </Avatar>
                         <div className="grid flex-1 text-left text-sm leading-tight min-w-0">
-                            <span className="truncate font-semibold">{loading ? "…" : displayName}</span>
-                            <span className="truncate text-xs text-muted-foreground">@{user?.username ?? "—"}</span>
+                            <span className="truncate font-semibold">
+                                {loading ? "…" : displayName}
+                            </span>
+                            <span className="truncate text-xs text-muted-foreground">
+                                @{user?.username ?? "—"}
+                            </span>
                         </div>
                     </div>
                 </DropdownMenuLabel>
@@ -66,10 +86,13 @@ export default function UserDropdown() {
                     <Link href="/account">
                         <DropdownMenuItem>
                             <Settings2 />
-                            Account
+                            Edit Account
                         </DropdownMenuItem>
                     </Link>
-                    <DropdownMenuItem className="cursor-pointer" onClick={handleLogout}>
+                    <DropdownMenuItem
+                        className="cursor-pointer"
+                        onClick={handleLogout}
+                    >
                         <LogOut />
                         Log Out
                     </DropdownMenuItem>

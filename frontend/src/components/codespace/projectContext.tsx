@@ -16,6 +16,7 @@ export function ProjectProvider({
 }: {
     projectName: string;
     socket: Socket;
+
     children: React.ReactNode;
 }) {
     return (

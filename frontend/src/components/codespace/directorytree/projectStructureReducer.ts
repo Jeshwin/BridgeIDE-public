@@ -1,4 +1,3 @@
-import _ from "lodash";
 import {
     AddItemAction,
     DeleteItemAction,
@@ -17,7 +16,7 @@ import {customCompare, findFolder, generateDuplicateName} from "./utils";
 // Function to toggle the "open" attribute of a folder
 const toggleFolder = (state: ProjectStructure, action: ToggleFolderAction) => {
     // Copy current state for mutation
-    const newState = _.cloneDeep(state);
+    const newState = structuredClone(state);
     // Split folderName into individual folder names
     const folders = action.itemPath.split("/");
 
@@ -55,7 +54,7 @@ const toggleFolder = (state: ProjectStructure, action: ToggleFolderAction) => {
 
 const addItem = (state: ProjectStructure, action: AddItemAction) => {
     const folders = action.itemPath.split("/");
-    let newState = _.cloneDeep(state);
+    let newState = structuredClone(state);
     let currentStructure = newState;
 
     let newItem: ProjectFile | ProjectDirectory;
@@ -106,7 +105,7 @@ const addItem = (state: ProjectStructure, action: AddItemAction) => {
 const renameItem = (state: ProjectStructure, action: RenameItemAction) => {
     const folders = action.itemPath.split("/");
     const itemName = folders.pop(); // Get the original item name
-    let newState = _.cloneDeep(state);
+    let newState = structuredClone(state);
     let currentStructure = newState;
 
     // Traverse the file structure to the specified path
@@ -151,7 +150,7 @@ const renameItem = (state: ProjectStructure, action: RenameItemAction) => {
 };
 
 const moveItem = (state: ProjectStructure, action: MoveItemAction) => {
-    const updatedStructure = _.cloneDeep(state);
+    const updatedStructure = structuredClone(state);
     const sourceName = action.itemPath.split("/").at(-1);
 
     // Recusrively find the folders to update
@@ -201,7 +200,7 @@ const moveItem = (state: ProjectStructure, action: MoveItemAction) => {
 const deleteItem = (state: ProjectStructure, action: DeleteItemAction) => {
     const folders = action.itemPath.split("/");
     const fileName = folders.pop(); // Get the file name
-    let newState = _.cloneDeep(state);
+    let newState = structuredClone(state);
 
     // Function to recursively update the state
     const updateStateRecursively = (

@@ -67,6 +67,9 @@ BridgeIDE is a microservices-based platform that provides isolated development e
 # Build and start all containers
 docker compose up --build -d
 
+# Build with auth bypass (for development only)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+
 # Check status
 docker compose ps
 ```
@@ -212,6 +215,7 @@ DOORMAN_JWT_EXPIRY_HOURS=24
 # General
 NODE_ENV=development
 ```
+
 **Doorman Configuration**: Change '.env.example' to '.env'
 
 **Generating Doorman secrets** (required for production):

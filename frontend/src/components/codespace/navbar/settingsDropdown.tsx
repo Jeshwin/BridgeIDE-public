@@ -15,9 +15,9 @@ import {
     HelpCircle,
     Keyboard,
     Palette,
+    RotateCcw,
     Settings,
     Settings2,
-    Trash,
 } from "lucide-react";
 
 export default function SettingsDropdown() {
@@ -66,8 +66,8 @@ export default function SettingsDropdown() {
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                     <DropdownMenuItem className="text-destructive bg-destructive/25">
-                        <Trash />
-                        Delete Project
+                        <RotateCcw />
+                        Reset Project
                     </DropdownMenuItem>
                 </DropdownMenuGroup>
             </DropdownMenuContent>

@@ -22,5 +22,9 @@ RUN poetry config virtualenvs.create false
 # Set working directory
 WORKDIR /workspace
 
+# Create non-root user for security
+RUN useradd -m devuser && chown devuser:devuser /workspace
+USER devuser
+
 # Keep container running
 CMD ["tail", "-f", "/dev/null"]

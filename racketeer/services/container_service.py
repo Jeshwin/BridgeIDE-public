@@ -283,6 +283,9 @@ class ContainerService:
                 tty=True,
             )
 
+            # Remove the default socket timeout so idle shells don't look like exits
+            exec_socket._sock.settimeout(None)
+
             logger.info(f"Created interactive exec session: {exec_id[:12]}")
 
             return {
