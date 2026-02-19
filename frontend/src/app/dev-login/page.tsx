@@ -39,6 +39,12 @@ export default function DevLoginPage() {
         window.location.href = `${API.doorman}/auth/dev/login?${params.toString()}`;
     };
 
+    const quickLogin = (userId: string, email: string, displayName: string, teacher: boolean) => {
+        const params = new URLSearchParams({ email, display_name: displayName, user_id: userId });
+        if (teacher) params.set("is_teacher", "true");
+        window.location.href = `${API.doorman}/auth/dev/login?${params.toString()}`;
+    };
+
     return (
         <div className="min-h-screen flex flex-col items-center justify-center bg-muted p-6">
             <div className="w-full max-w-sm space-y-6">
@@ -49,6 +55,46 @@ export default function DevLoginPage() {
                     <p className="mt-1 text-sm text-muted-foreground">
                         Development bypass — not available in production.
                     </p>
+                </div>
+                {/* Quick-login placeholders */}
+                <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Quick login</p>
+                    <div className="flex gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="flex-1 text-sm"
+                            onClick={() => quickLogin(
+                                "00000000-0000-0000-0000-000000000001",
+                                "dev.instructor@bridgeide.local",
+                                "Dev Instructor",
+                                true,
+                            )}
+                        >
+                            Dev Instructor
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="flex-1 text-sm"
+                            onClick={() => quickLogin(
+                                "00000000-0000-0000-0000-000000000002",
+                                "dev.student@bridgeide.local",
+                                "Dev Student",
+                                false,
+                            )}
+                        >
+                            Dev Student
+                        </Button>
+                    </div>
+                </div>
+                <div className="relative">
+                    <div className="absolute inset-0 flex items-center">
+                        <span className="w-full border-t" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                        <span className="bg-muted px-2 text-muted-foreground">Or sign in manually</span>
+                    </div>
                 </div>
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="space-y-1">

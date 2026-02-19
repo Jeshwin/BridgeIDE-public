@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     revoked_at TIMESTAMP WITH TIME ZONE
 );
 
+-- Dev placeholder instructor (fixed UUID matches foundry seed environment owner)
+INSERT INTO users (id, email, username, display_name, is_teacher)
+VALUES (
+    '00000000-0000-0000-0000-000000000001',
+    'dev.instructor@bridgeide.local',
+    'dev_instructor',
+    'Dev Instructor',
+    true
+) ON CONFLICT (id) DO NOTHING;
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
