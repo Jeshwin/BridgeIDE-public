@@ -1,19 +1,6 @@
 import { getAccessToken } from "@/lib/auth";
 import { API } from "@/lib/api";
 
-async function foundryFetch(path: string, options?: RequestInit): Promise<Response> {
-  const token = getAccessToken();
-  if (!token) throw new Error("Not authenticated");
-  return fetch(`${API.foundry}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(options?.headers ?? {}),
-    },
-  });
-}
-
 export type PackageEntry = {
   name: string;
   version: string;
@@ -25,10 +12,20 @@ export type FileEntry = {
   locked?: boolean;
 };
 
+export type ScriptEntry = {
+  entrypoint: string;
+};
+
 export type Scripts = {
-  build?: string;
-  run?: string;
-  test?: string;
+  build?: ScriptEntry | null;
+  run?: ScriptEntry | null;
+  test?: ScriptEntry | null;
+};
+
+export type ScriptFiles = {
+  run?: File[] | null;
+  build?: File[] | null;
+  test?: File[] | null;
 };
 
 export type Environment = {
@@ -42,6 +39,8 @@ export type Environment = {
   scripts: Scripts;
   course_id: number | null;
   assignment_id: number | null;
+  docker_image: string | null;
+  build_status: string;
   created_at: string;
   updated_at: string;
 };
@@ -57,17 +56,64 @@ export type CreateEnvironmentPayload = {
   assignment_id?: number;
 };
 
-export async function createEnvironment(payload: CreateEnvironmentPayload): Promise<Environment> {
-  const r = await foundryFetch("/api/environments", {
+export async function createEnvironment(
+  payload: CreateEnvironmentPayload,
+  scriptFiles: ScriptFiles = {},
+  workspaceFiles: File[] = [],
+): Promise<Environment> {
+  const token = getAccessToken();
+  if (!token) throw new Error("Not authenticated");
+
+  const fd = new FormData();
+  fd.append("spec", JSON.stringify(payload));
+
+  // Workspace starter files — preserve relative path within the folder
+  for (const file of workspaceFiles) {
+    const rel = file.webkitRelativePath
+      ? file.webkitRelativePath.split("/").slice(1).join("/")
+      : file.name;
+    fd.append("workspace_files", file, rel);
+  }
+
+  // Script phase files — preserve relative path within each phase folder
+  for (const file of scriptFiles.run ?? []) {
+    const rel = file.webkitRelativePath
+      ? file.webkitRelativePath.split("/").slice(1).join("/")
+      : file.name;
+    fd.append("run_files", file, rel);
+  }
+  for (const file of scriptFiles.build ?? []) {
+    const rel = file.webkitRelativePath
+      ? file.webkitRelativePath.split("/").slice(1).join("/")
+      : file.name;
+    fd.append("build_files", file, rel);
+  }
+  for (const file of scriptFiles.test ?? []) {
+    const rel = file.webkitRelativePath
+      ? file.webkitRelativePath.split("/").slice(1).join("/")
+      : file.name;
+    fd.append("test_files", file, rel);
+  }
+
+  const r = await fetch(`${API.foundry}/api/environments`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    // No Content-Type header — browser sets multipart boundary automatically
+    headers: { Authorization: `Bearer ${token}` },
+    body: fd,
   });
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to create environment");
   return r.json();
 }
 
 export async function fetchEnvironments(): Promise<Environment[]> {
-  const r = await foundryFetch("/api/environments");
+  const token = getAccessToken();
+  if (!token) throw new Error("Not authenticated");
+  const r = await fetch(`${API.foundry}/api/environments`, {
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+  });
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to load environments");
   return r.json();
 }

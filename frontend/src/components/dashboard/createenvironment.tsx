@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, KeyboardEvent, useState } from "react";
+import { ChangeEvent, KeyboardEvent, useRef, useState } from "react";
 import { File, Folder, Lock, Plus, X } from "lucide-react";
 
 import {
@@ -30,12 +30,13 @@ import {
     JavaIcon,
     NodeJSIcon,
     PythonIcon,
-    RustIcon,
+    RIcon,
 } from "@/components/icons/languages/icons";
 import {
     createEnvironment,
     type FileEntry,
     type PackageEntry,
+    type ScriptFiles,
     type Scripts,
 } from "@/lib/foundry";
 import { errMsg } from "@/lib/utils";
@@ -81,14 +82,19 @@ const LANGUAGES: LanguageOption[] = [
         versions: ["21", "17", "11"],
     },
     {
-        value: "rust",
-        label: "Rust",
-        Icon: RustIcon,
-        versions: ["stable", "1.76", "1.75"],
+        value: "r",
+        label: "R",
+        Icon: RIcon,
+        versions: ["4.4", "4.3", "4.2"],
     },
 ];
 
 // ---- Form state ----
+
+type ScriptFormEntry = {
+    files: File[];
+    entrypoint: string;
+};
 
 type FormState = {
     name: string;
@@ -97,7 +103,12 @@ type FormState = {
     packageSearch: string;
     packages: PackageEntry[];
     file_structure: FileEntry[];
-    scripts: Scripts;
+    workspaceFiles: File[];
+    scripts: {
+        build: ScriptFormEntry | null;
+        run: ScriptFormEntry | null;
+        test: ScriptFormEntry | null;
+    };
 };
 
 const INITIAL_STATE: FormState = {
@@ -107,8 +118,17 @@ const INITIAL_STATE: FormState = {
     packageSearch: "",
     packages: [],
     file_structure: [],
-    scripts: { build: "", run: "", test: "" },
+    workspaceFiles: [],
+    scripts: { build: null, run: null, test: null },
 };
+
+// ---- Folder label helper ----
+
+function folderLabel(files: File[]): string {
+    if (!files.length) return "No folder selected";
+    const folder = files[0].webkitRelativePath.split("/")[0];
+    return `${folder}/ (${files.length} file${files.length === 1 ? "" : "s"})`;
+}
 
 // ---- Component ----
 
@@ -125,6 +145,14 @@ export default function CreateEnvironmentButton({
     const [form, setForm] = useState<FormState>(INITIAL_STATE);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    // Folder input refs
+    const workspaceRef = useRef<HTMLInputElement>(null);
+    const runRef = useRef<HTMLInputElement>(null);
+    const buildRef = useRef<HTMLInputElement>(null);
+    const testRef = useRef<HTMLInputElement>(null);
+
+    const scriptRefs = { run: runRef, build: buildRef, test: testRef } as const;
 
     // ---- Language helpers ----
 
@@ -207,15 +235,44 @@ export default function CreateEnvironmentButton({
         }));
     }
 
-    // ---- Script helpers ----
+    // ---- Workspace folder picker ----
 
-    function handleScriptChange(
-        key: keyof Scripts,
+    function handleWorkspaceFolderSelect(e: ChangeEvent<HTMLInputElement>) {
+        const files = Array.from(e.target.files ?? []);
+        setForm((prev) => ({ ...prev, workspaceFiles: files }));
+    }
+
+    // ---- Script folder pickers ----
+
+    function handleScriptFolderSelect(
+        key: keyof typeof form.scripts,
         e: ChangeEvent<HTMLInputElement>
+    ) {
+        const files = Array.from(e.target.files ?? []);
+        setForm((prev) => ({
+            ...prev,
+            scripts: {
+                ...prev.scripts,
+                [key]: files.length
+                    ? { files, entrypoint: prev.scripts[key]?.entrypoint ?? "" }
+                    : null,
+            },
+        }));
+    }
+
+    function handleEntrypointChange(
+        key: keyof typeof form.scripts,
+        value: string
     ) {
         setForm((prev) => ({
             ...prev,
-            scripts: { ...prev.scripts, [key]: e.target.value },
+            scripts: {
+                ...prev.scripts,
+                [key]: {
+                    files: prev.scripts[key]?.files ?? [],
+                    entrypoint: value,
+                },
+            },
         }));
     }
 
@@ -225,19 +282,33 @@ export default function CreateEnvironmentButton({
         setSubmitting(true);
         setError(null);
         try {
-            await createEnvironment({
-                name: form.name.trim() || "Untitled Environment",
-                language: form.language,
-                language_version: form.language_version,
-                packages: form.packages,
-                file_structure: form.file_structure,
-                scripts: {
-                    build: form.scripts.build || undefined,
-                    run: form.scripts.run || undefined,
-                    test: form.scripts.test || undefined,
+            const scriptsMeta: Scripts = {};
+            if (form.scripts.build?.entrypoint)
+                scriptsMeta.build = { entrypoint: form.scripts.build.entrypoint };
+            if (form.scripts.run?.entrypoint)
+                scriptsMeta.run = { entrypoint: form.scripts.run.entrypoint };
+            if (form.scripts.test?.entrypoint)
+                scriptsMeta.test = { entrypoint: form.scripts.test.entrypoint };
+
+            const scriptFiles: ScriptFiles = {
+                run: form.scripts.run?.files ?? null,
+                build: form.scripts.build?.files ?? null,
+                test: form.scripts.test?.files ?? null,
+            };
+
+            await createEnvironment(
+                {
+                    name: form.name.trim() || "Untitled Environment",
+                    language: form.language,
+                    language_version: form.language_version,
+                    packages: form.packages,
+                    file_structure: form.file_structure,
+                    scripts: scriptsMeta,
+                    course_id: courseId,
                 },
-                course_id: courseId,
-            });
+                scriptFiles,
+                form.workspaceFiles,
+            );
             onSuccess?.();
             setOpen(false);
             setForm(INITIAL_STATE);
@@ -266,7 +337,7 @@ export default function CreateEnvironmentButton({
                 </Button>
             </DialogTrigger>
 
-            <DialogContent className="max-w-3xl">
+            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Create Environment</DialogTitle>
                 </DialogHeader>
@@ -343,7 +414,7 @@ export default function CreateEnvironmentButton({
                             <Label>Packages</Label>
                             <div className="flex gap-2">
                                 <Input
-                                    placeholder="Search packages..."
+                                    placeholder="numpy 1.26"
                                     value={form.packageSearch}
                                     onChange={(e) =>
                                         setForm((prev) => ({
@@ -385,6 +456,63 @@ export default function CreateEnvironmentButton({
                                     ))}
                                 </div>
                             )}
+                        </div>
+
+                        {/* Scripts */}
+                        <div className="flex flex-col gap-1.5">
+                            <Label>Scripts</Label>
+                            <div className="flex flex-col gap-3">
+                                {(
+                                    [
+                                        ["build", "Build"],
+                                        ["run", "Run"],
+                                        ["test", "Test"],
+                                    ] as [keyof typeof form.scripts, string][]
+                                ).map(([key, label]) => (
+                                    <div key={key} className="flex flex-col gap-1">
+                                        <span className="text-xs text-muted-foreground font-medium">
+                                            {label}
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <input
+                                                type="file"
+                                                ref={scriptRefs[key]}
+                                                // @ts-expect-error — webkitdirectory is non-standard
+                                                webkitdirectory=""
+                                                multiple
+                                                className="hidden"
+                                                onChange={(e) =>
+                                                    handleScriptFolderSelect(key, e)
+                                                }
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="text-xs shrink-0"
+                                                onClick={() =>
+                                                    scriptRefs[key].current?.click()
+                                                }
+                                            >
+                                                Choose Folder
+                                            </Button>
+                                            <span className="text-xs text-muted-foreground truncate">
+                                                {form.scripts[key]?.files.length
+                                                    ? folderLabel(form.scripts[key]!.files)
+                                                    : "No folder"}
+                                            </span>
+                                        </div>
+                                        <Input
+                                            placeholder="entrypoint (e.g. run.sh)"
+                                            value={form.scripts[key]?.entrypoint ?? ""}
+                                            onChange={(e) =>
+                                                handleEntrypointChange(key, e.target.value)
+                                            }
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     </div>
 
@@ -459,34 +587,52 @@ export default function CreateEnvironmentButton({
                             </div>
                         </div>
 
-                        {/* Scripts */}
+                        {/* Workspace Starter Files */}
                         <div className="flex flex-col gap-1.5">
-                            <Label>Scripts</Label>
-                            <div className="flex flex-col gap-2">
-                                {(
-                                    [
-                                        ["build", "Build"],
-                                        ["run", "Run"],
-                                        ["test", "Test"],
-                                    ] as [keyof Scripts, string][]
-                                ).map(([key, label]) => (
-                                    <div
-                                        key={key}
-                                        className="flex items-center gap-2"
+                            <Label>Starter Files</Label>
+                            <p className="text-xs text-muted-foreground">
+                                Upload a folder of starter files to pre-populate{" "}
+                                <code>/workspace</code> in the image.
+                            </p>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="file"
+                                    ref={workspaceRef}
+                                    // @ts-expect-error — webkitdirectory is non-standard
+                                    webkitdirectory=""
+                                    multiple
+                                    className="hidden"
+                                    onChange={handleWorkspaceFolderSelect}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-xs shrink-0"
+                                    onClick={() => workspaceRef.current?.click()}
+                                >
+                                    Choose Folder
+                                </Button>
+                                <span className="text-xs text-muted-foreground truncate">
+                                    {form.workspaceFiles.length
+                                        ? folderLabel(form.workspaceFiles)
+                                        : "No folder selected"}
+                                </span>
+                                {form.workspaceFiles.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setForm((prev) => ({
+                                                ...prev,
+                                                workspaceFiles: [],
+                                            }))
+                                        }
+                                        className="rounded hover:bg-muted p-0.5 shrink-0"
+                                        aria-label="Clear workspace files"
                                     >
-                                        <span className="text-sm text-muted-foreground w-10 shrink-0">
-                                            {label}:
-                                        </span>
-                                        <Input
-                                            placeholder={`Add Script`}
-                                            value={form.scripts[key] ?? ""}
-                                            onChange={(e) =>
-                                                handleScriptChange(key, e)
-                                            }
-                                            className="text-sm"
-                                        />
-                                    </div>
-                                ))}
+                                        <X className="size-3" />
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </div>

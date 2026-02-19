@@ -37,6 +37,7 @@ async def create_environment(pool: asyncpg.Pool, owner_id: str, data: dict) -> d
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING id, name, owner_id, language, language_version,
                       packages, file_structure, scripts,
+                      docker_image, build_status,
                       course_id, assignment_id, created_at, updated_at
             """,
             data["name"],
@@ -59,6 +60,7 @@ async def list_environments(pool: asyncpg.Pool, owner_id: str) -> list[dict]:
             """
             SELECT id, name, owner_id, language, language_version,
                    packages, file_structure, scripts,
+                   docker_image, build_status,
                    course_id, assignment_id, created_at, updated_at
             FROM environments
             WHERE owner_id = $1
@@ -67,6 +69,28 @@ async def list_environments(pool: asyncpg.Pool, owner_id: str) -> list[dict]:
             owner_id,
         )
     return [_row_to_dict(r) for r in rows]
+
+
+async def update_environment_build_status(
+    pool: asyncpg.Pool,
+    environment_id: str,
+    build_status: str,
+    docker_image: str | None = None,
+) -> None:
+    """Update build_status (and optionally docker_image) for an environment."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE environments
+            SET build_status = $1,
+                docker_image = COALESCE($2, docker_image),
+                updated_at   = CURRENT_TIMESTAMP
+            WHERE id = $3
+            """,
+            build_status,
+            docker_image,
+            environment_id,
+        )
 
 
 def _row_to_dict(row) -> dict:
@@ -79,6 +103,8 @@ def _row_to_dict(row) -> dict:
         "packages": row["packages"],
         "file_structure": row["file_structure"],
         "scripts": row["scripts"],
+        "docker_image": row["docker_image"],
+        "build_status": row["build_status"],
         "course_id": row["course_id"],
         "assignment_id": row["assignment_id"],
         "created_at": row["created_at"].isoformat(),

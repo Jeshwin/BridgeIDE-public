@@ -1,5 +1,9 @@
 """Foundry environment routes."""
 
+import asyncio
+import json
+from pathlib import Path
+
 import jwt
 from aiohttp import web
 
@@ -36,17 +40,46 @@ def _require_user(request: web.Request) -> str:
 
 
 async def post_environment(request: web.Request) -> web.Response:
-    """POST /api/environments — create a new instructor environment."""
+    """POST /api/environments — create a new instructor environment.
+
+    Accepts multipart/form-data with parts:
+      - spec (application/json): environment fields (name, language, language_version,
+        packages, file_structure metadata, scripts metadata, course_id, assignment_id)
+      - workspace_files (optional, multiple): starter files copied into /workspace
+      - run_files, build_files, test_files (optional, multiple): script files
+    """
     user_id = _require_user(request)
 
-    try:
-        body = await request.json()
-    except Exception:
-        raise web.HTTPBadRequest(text="Invalid JSON body")
+    # Parse multipart form
+    reader = await request.multipart()
+    spec: dict | None = None
+    workspace_files: list[tuple[str, bytes]] = []
+    phase_files: dict[str, list[tuple[str, bytes]]] = {"run": [], "build": [], "test": []}
 
-    name = (body.get("name") or "").strip()
-    language = (body.get("language") or "").strip()
-    language_version = (body.get("language_version") or "").strip()
+    async for part in reader:  # type: ignore[union-attr]
+        if part.name == "spec":
+            raw = await part.read()
+            try:
+                spec = json.loads(raw)
+            except Exception:
+                raise web.HTTPBadRequest(text="'spec' part is not valid JSON")
+        elif part.name == "workspace_files":
+            content = await part.read()
+            filename = part.filename or "unknown"
+            workspace_files.append((filename, content))
+        elif part.name in ("run_files", "build_files", "test_files"):
+            phase = part.name.replace("_files", "")
+            content = await part.read()
+            filename = part.filename or "unknown"
+            phase_files[phase].append((filename, content))
+
+    if spec is None:
+        raise web.HTTPBadRequest(text="Missing 'spec' part")
+
+    # Validate required fields
+    name = (spec.get("name") or "").strip()
+    language = (spec.get("language") or "").strip()
+    language_version = (spec.get("language_version") or "").strip()
 
     if not name:
         raise web.HTTPBadRequest(text="'name' is required")
@@ -59,15 +92,51 @@ async def post_environment(request: web.Request) -> web.Response:
         "name": name,
         "language": language,
         "language_version": language_version,
-        "packages": body.get("packages", []),
-        "file_structure": body.get("file_structure", []),
-        "scripts": body.get("scripts", {}),
-        "course_id": body.get("course_id"),
-        "assignment_id": body.get("assignment_id"),
+        "packages": spec.get("packages", []),
+        "file_structure": spec.get("file_structure", []),
+        "scripts": spec.get("scripts", {}),
+        "course_id": spec.get("course_id"),
+        "assignment_id": spec.get("assignment_id"),
     }
 
+    # Insert environment row (build_status defaults to 'pending' in DB)
     pool = request.app["db"]
     env = await create_environment(pool, user_id, data)
+    env_id = env["id"]
+
+    env_base = Path(request.app["config"].foundry_environments_path) / env_id
+
+    # Write workspace starter files to disk: /app/environments/{env_id}/workspace/{relative_path}
+    if workspace_files:
+        ws_base = env_base / "workspace"
+        for rel_path, content in workspace_files:
+            dest = ws_base / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+
+    # Write script files to disk: /app/environments/{env_id}/bridge/{phase}/{relative_path}
+    bridge_base = env_base / "bridge"
+    for phase, files in phase_files.items():
+        for rel_path, content in files:
+            dest = bridge_base / phase / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+
+    # Trigger async image build in the background
+    image_builder = request.app.get("image_builder")
+    if image_builder is not None:
+        asyncio.create_task(
+            image_builder.build_environment_image(
+                pool=pool,
+                environment_id=env_id,
+                language=env["language"],
+                language_version=env["language_version"],
+                packages=env["packages"],
+                file_structure=env["file_structure"],
+                scripts=env["scripts"],
+            )
+        )
+
     return web.json_response(env, status=201)
 
 

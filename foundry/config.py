@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     foundry_port: int = 3335
     foundry_database_url: str = "postgresql://foundry:foundry@projects-db:5433/projects"
     foundry_cors_origins: str = "*"
+    foundry_docker_socket: str = "unix:///var/run/docker.sock"
+    foundry_environments_path: str = "/app/environments"
     doorman_secret_key: str = ""
     doorman_jwt_algorithm: str = "HS256"
 

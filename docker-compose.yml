@@ -102,7 +102,7 @@ services:
       - FOUNDRY_HOST=0.0.0.0
       - FOUNDRY_LOG_LEVEL=INFO
       - FOUNDRY_DATABASE_URL=postgresql://${PROJECTS_DB_USER:-foundry}:${PROJECTS_DB_PASSWORD:-foundry_secret}@projects-db:5432/${PROJECTS_DB_NAME:-projects}
-      - FOUNDRY_TEMPLATES_PATH=/app/templates
+      - FOUNDRY_ENVIRONMENTS_PATH=/app/environments
       - FOUNDRY_PROJECTS_PATH=/app/projects
       - FOUNDRY_DOCKER_SOCKET=unix:///var/run/docker.sock
       - FOUNDRY_DOORMAN_URL=http://doorman:3334
@@ -114,6 +114,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./foundry:/app/foundry
       - ./projects:/app/projects
+      - environments-data:/app/environments
     depends_on:
       projects-db:
         condition: service_healthy
@@ -244,6 +245,8 @@ volumes:
   users-db-data:
     driver: local
   projects-db-data:
+    driver: local
+  environments-data:
     driver: local
 
 # =============================================================================
