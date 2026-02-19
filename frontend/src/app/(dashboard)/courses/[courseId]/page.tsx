@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchCourseDetail, type CourseDetail } from "@/lib/doorman";
 import { errMsg } from "@/lib/utils";
+import CreateEnvironmentButton from "@/components/dashboard/createenvironment";
 
 function BackLink() {
   return (
@@ -48,7 +49,12 @@ export default function CoursePage() {
       )}
       {!message && data && (
         <>
-          <h1 className="text-2xl font-semibold mb-6">{data.course.name}</h1>
+          <div className="flex items-center justify-between mb-6">
+            <h1 className="text-2xl font-semibold">{data.course.name}</h1>
+            {data.is_teacher && (
+              <CreateEnvironmentButton courseId={courseId} />
+            )}
+          </div>
           <div className="rounded-md border">
             <table className="w-full text-sm">
               <thead>
@@ -56,13 +62,12 @@ export default function CoursePage() {
                   <th className="text-left font-medium p-3">Assignment</th>
                   <th className="text-left font-medium p-3">Group</th>
                   <th className="text-left font-medium p-3">Due</th>
-                  {data.is_teacher && <th className="w-10 p-3" aria-label="Add" />}
                 </tr>
               </thead>
               <tbody>
                 {data.assignments.length === 0 ? (
                   <tr>
-                    <td colSpan={data.is_teacher ? 4 : 3} className="p-6 text-center text-muted-foreground">
+                    <td colSpan={3} className="p-6 text-center text-muted-foreground">
                       No assignments
                     </td>
                   </tr>
@@ -79,13 +84,6 @@ export default function CoursePage() {
                       </td>
                       <td className="p-3 text-muted-foreground">{a.group_name}</td>
                       <td className="p-3 text-muted-foreground">{a.due_at}</td>
-                      {data.is_teacher && (
-                        <td className="p-3">
-                          <Button size="icon" variant="ghost" className="size-8" aria-label={`Add for ${a.name} (coming soon)`}>
-                            <Plus className="size-4" />
-                          </Button>
-                        </td>
-                      )}
                     </tr>
                   ))
                 )}
