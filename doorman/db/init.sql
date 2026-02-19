@@ -11,8 +11,12 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(255),
     avatar_url VARCHAR(512),
     canvas_id BIGINT UNIQUE,
-    canvas_refresh_token TEXT
+    canvas_refresh_token TEXT,
+    is_teacher BOOLEAN DEFAULT false
 );
+
+-- Add is_teacher column to existing tables (safe for upgrades)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_teacher BOOLEAN DEFAULT false;
 
 -- Sessions table (for tracking active sessions)
 CREATE TABLE IF NOT EXISTS sessions (

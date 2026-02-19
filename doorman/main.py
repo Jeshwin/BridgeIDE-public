@@ -117,6 +117,8 @@ async def auth_dev_login(request: web.Request) -> web.Response:
     email = request.query.get("email", "").strip()
     display_name = request.query.get("display_name", "").strip()
     user_id_str = request.query.get("user_id", "").strip()
+    is_teacher_str = request.query.get("is_teacher", "false").lower()
+    is_teacher = is_teacher_str in ("true", "1", "yes")
 
     if not email:
         raise web.HTTPBadRequest(text="email is required")
@@ -131,7 +133,7 @@ async def auth_dev_login(request: web.Request) -> web.Response:
             raise web.HTTPBadRequest(text="user_id must be a valid UUID")
 
     user = await get_or_create_user_by_email(
-        email=email, display_name=display_name, user_id=user_id
+        email=email, display_name=display_name, user_id=user_id, is_teacher=is_teacher
     )
     jwt_token = create_token(user_id=UUID(user["id"]), email=user["email"])
     return web.HTTPFound(
@@ -267,12 +269,25 @@ async def api_courses(request: web.Request) -> web.Response:
 async def api_course_detail(request: web.Request) -> web.Response:
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
-    if not canvas_id:
-        raise web.HTTPUnauthorized(text="No Canvas account linked")
     try:
         course_id = int(request.match_info["course_id"])
     except (ValueError, KeyError):
         raise web.HTTPBadRequest(text="Invalid course id")
+
+    # Dev users (no Canvas account) get a stub response using their is_teacher flag
+    if not canvas_id:
+        return web.json_response(
+            {
+                "course": {
+                    "id": course_id,
+                    "name": f"Dev Course {course_id}",
+                    "course_code": f"DEV{course_id}",
+                },
+                "assignments": [],
+                "is_teacher": bool(user.get("is_teacher", False)),
+            }
+        )
+
     api = await _canvas_api_for_user(UUID(user["id"]))
     try:
         course = await api.get_course(course_id)

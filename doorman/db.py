@@ -68,12 +68,14 @@ async def get_or_create_user_by_email(
     email: str,
     display_name: str,
     user_id: UUID | None = None,
+    is_teacher: bool = False,
 ) -> dict:
     async with _session_factory() as session:
         result = await session.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
         if user:
             user.display_name = display_name or user.display_name
+            user.is_teacher = is_teacher
             await session.commit()
             await session.refresh(user)
             return user.to_dict()
@@ -88,6 +90,7 @@ async def get_or_create_user_by_email(
                 avatar_url=None,
                 canvas_id=None,
                 canvas_refresh_token=None,
+                is_teacher=is_teacher,
             )
             if user_id is not None:
                 new_user.id = user_id

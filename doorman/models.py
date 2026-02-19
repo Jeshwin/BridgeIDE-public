@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import BigInteger, String, Text, text
+from sqlalchemy import BigInteger, Boolean, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -23,6 +23,7 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     canvas_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
     canvas_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_teacher: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     def to_dict(self) -> dict:
         return {
@@ -32,4 +33,5 @@ class User(Base):
             "display_name": self.display_name,
             "avatar_url": self.avatar_url,
             "canvas_id": int(self.canvas_id) if self.canvas_id is not None else None,
+            "is_teacher": bool(self.is_teacher),
         }

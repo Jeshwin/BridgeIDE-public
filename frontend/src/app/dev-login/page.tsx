@@ -1,6 +1,7 @@
 "use client";
 import {useState} from "react";
 import {Button} from "@/components/ui/button";
+import {Checkbox} from "@/components/ui/checkbox";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {API} from "@/lib/api";
@@ -11,6 +12,7 @@ export default function DevLoginPage() {
     const [email, setEmail] = useState("");
     const [displayName, setDisplayName] = useState("");
     const [userId, setUserId] = useState("");
+    const [isTeacher, setIsTeacher] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -33,6 +35,7 @@ export default function DevLoginPage() {
         const params = new URLSearchParams({email: email.trim()});
         if (displayName.trim()) params.set("display_name", displayName.trim());
         if (userId.trim()) params.set("user_id", userId.trim());
+        if (isTeacher) params.set("is_teacher", "true");
         window.location.href = `${API.doorman}/auth/dev/login?${params.toString()}`;
     };
 
@@ -83,6 +86,16 @@ export default function DevLoginPage() {
                             value={userId}
                             onChange={(e) => setUserId(e.target.value)}
                         />
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Checkbox
+                            id="isTeacher"
+                            checked={isTeacher}
+                            onCheckedChange={(v) => setIsTeacher(v === true)}
+                        />
+                        <Label htmlFor="isTeacher" className="font-normal cursor-pointer">
+                            Sign in as instructor
+                        </Label>
                     </div>
                     {error && (
                         <p className="text-sm text-destructive">{error}</p>
