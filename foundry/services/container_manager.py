@@ -88,9 +88,7 @@ class ContainerManager:
                 tty=True,
                 stdin_open=True,
                 working_dir="/workspace",
-                volumes={
-                    project_files_path: {"bind": "/workspace", "mode": "rw"}
-                },
+                volumes={project_files_path: {"bind": "/workspace", "mode": "rw"}},
                 mem_limit=mem_limit,
                 cpu_quota=cpu_quota,
                 network_mode="none",  # Temporarily disconnected; connected below
@@ -107,7 +105,7 @@ class ContainerManager:
             network.connect(container)
 
             logger.info(
-                f"Created container {container_name} (id={container.id[:12]}) "
+                f"Created container {container_name} (id={container.id[:12] if container.id else -1}) "
                 f"on network {network_name}"
             )
             return container.id
@@ -117,11 +115,15 @@ class ContainerManager:
             await self._cleanup_network(network_name)
             return None
         except docker.errors.APIError as e:
-            logger.error(f"Docker API error creating container for project {project_id[:8]}: {e}")
+            logger.error(
+                f"Docker API error creating container for project {project_id[:8]}: {e}"
+            )
             await self._cleanup_network(network_name)
             return None
         except Exception as e:
-            logger.error(f"Unexpected error creating container for project {project_id[:8]}: {e}")
+            logger.error(
+                f"Unexpected error creating container for project {project_id[:8]}: {e}"
+            )
             await self._cleanup_network(network_name)
             return None
 
