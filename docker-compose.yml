@@ -108,6 +108,8 @@ services:
       - FOUNDRY_DOORMAN_URL=http://doorman:3334
       - FOUNDRY_RACKETEER_URL=http://racketeer:3333
       - FOUNDRY_CORS_ORIGINS=*
+      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
+      - DOORMAN_JWT_ALGORITHM=HS256
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./foundry:/app/foundry

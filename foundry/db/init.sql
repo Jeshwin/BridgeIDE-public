@@ -92,6 +92,31 @@ CREATE TRIGGER update_projects_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
+-- Instructor-defined environments (reusable project configurations)
+CREATE TABLE IF NOT EXISTS environments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(255) NOT NULL,
+    owner_id UUID NOT NULL,
+    language VARCHAR(100) NOT NULL,
+    language_version VARCHAR(50) NOT NULL,
+    packages JSONB DEFAULT '[]',
+    file_structure JSONB DEFAULT '[]',
+    scripts JSONB DEFAULT '{}',
+    course_id INTEGER,
+    assignment_id INTEGER,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_environments_owner_id ON environments(owner_id);
+CREATE INDEX IF NOT EXISTS idx_environments_course_id ON environments(course_id);
+
+DROP TRIGGER IF EXISTS update_environments_updated_at ON environments;
+CREATE TRIGGER update_environments_updated_at
+    BEFORE UPDATE ON environments
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
 -- Insert default templates
 INSERT INTO templates (name, display_name, description, category, docker_image, default_files)
 VALUES
