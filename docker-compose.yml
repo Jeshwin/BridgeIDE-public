@@ -3,45 +3,23 @@ services:
   # DATABASE SERVICES
   # =============================================================================
 
-  # User Database - PostgreSQL for Doorman (users, sessions, permissions)
-  users-db:
+  # Unified Database - PostgreSQL for all BridgeIDE services
+  db:
     image: postgres:16-alpine
-    container_name: bridgeide-users-db
+    container_name: bridgeide-db
     environment:
-      POSTGRES_USER: ${USERS_DB_USER:-doorman}
-      POSTGRES_PASSWORD: ${USERS_DB_PASSWORD:-doorman_secret}
-      POSTGRES_DB: ${USERS_DB_NAME:-users}
+      POSTGRES_USER: ${DB_USER:-bridgeide}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-bridgeide_secret}
+      POSTGRES_DB: ${DB_NAME:-bridgeide}
     volumes:
-      - users-db-data:/var/lib/postgresql/data
-      - ./doorman/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "5432:5432"
     networks:
       - infra-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${USERS_DB_USER:-doorman} -d ${USERS_DB_NAME:-users}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # Projects Database - PostgreSQL for Foundry (projects, templates, metadata)
-  projects-db:
-    image: postgres:16-alpine
-    container_name: bridgeide-projects-db
-    environment:
-      POSTGRES_USER: ${PROJECTS_DB_USER:-foundry}
-      POSTGRES_PASSWORD: ${PROJECTS_DB_PASSWORD:-foundry_secret}
-      POSTGRES_DB: ${PROJECTS_DB_NAME:-projects}
-    volumes:
-      - projects-db-data:/var/lib/postgresql/data
-      - ./foundry/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports:
-      - "5433:5432"
-    networks:
-      - infra-network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${PROJECTS_DB_USER:-foundry} -d ${PROJECTS_DB_NAME:-projects}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-bridgeide} -d ${DB_NAME:-bridgeide}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -65,7 +43,7 @@ services:
       - DOORMAN_LOG_LEVEL=INFO
       - DOORMAN_JWT_ALGORITHM=HS256
       - DOORMAN_JWT_EXPIRY_HOURS=24
-      - DOORMAN_DATABASE_URL=postgresql://${USERS_DB_USER:-doorman}:${USERS_DB_PASSWORD:-doorman_secret}@users-db:5432/${USERS_DB_NAME:-users}
+      - DOORMAN_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
       - DOORMAN_CORS_ORIGINS=*
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
@@ -77,7 +55,7 @@ services:
     volumes:
       - ./doorman:/app/doorman
     depends_on:
-      users-db:
+      db:
         condition: service_healthy
     networks:
       - infra-network
@@ -101,7 +79,7 @@ services:
       - FOUNDRY_PORT=3335
       - FOUNDRY_HOST=0.0.0.0
       - FOUNDRY_LOG_LEVEL=INFO
-      - FOUNDRY_DATABASE_URL=postgresql://${PROJECTS_DB_USER:-foundry}:${PROJECTS_DB_PASSWORD:-foundry_secret}@projects-db:5432/${PROJECTS_DB_NAME:-projects}
+      - FOUNDRY_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
       - FOUNDRY_ENVIRONMENTS_PATH=/app/environments
       - FOUNDRY_PROJECTS_PATH=/app/projects
       - FOUNDRY_DOCKER_SOCKET=unix:///var/run/docker.sock
@@ -116,7 +94,7 @@ services:
       - ./projects:/app/projects
       - environments-data:/app/environments
     depends_on:
-      projects-db:
+      db:
         condition: service_healthy
       doorman:
         condition: service_healthy
@@ -242,9 +220,7 @@ services:
 # VOLUMES
 # =============================================================================
 volumes:
-  users-db-data:
-    driver: local
-  projects-db-data:
+  db-data:
     driver: local
   environments-data:
     driver: local
