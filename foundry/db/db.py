@@ -33,12 +33,12 @@ async def create_environment(pool: asyncpg.Pool, owner_id: str, data: dict) -> d
             """
             INSERT INTO environments
                 (name, owner_id, language, language_version,
-                 packages, file_structure, scripts, course_id, assignment_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 packages, file_structure, scripts)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id, name, owner_id, language, language_version,
                       packages, file_structure, scripts,
                       docker_image, build_status,
-                      course_id, assignment_id, created_at, updated_at
+                      created_at, updated_at
             """,
             data["name"],
             owner_id,
@@ -47,10 +47,25 @@ async def create_environment(pool: asyncpg.Pool, owner_id: str, data: dict) -> d
             data.get("packages", []),
             data.get("file_structure", []),
             data.get("scripts", {}),
-            data.get("course_id"),
-            data.get("assignment_id"),
         )
     return _row_to_dict(row)
+
+
+async def get_environment(pool: asyncpg.Pool, environment_id: str) -> dict | None:
+    """Fetch a single environment by id, or None if not found."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, name, owner_id, language, language_version,
+                   packages, file_structure, scripts,
+                   docker_image, build_status,
+                   created_at, updated_at
+            FROM environments
+            WHERE id = $1
+            """,
+            environment_id,
+        )
+    return _row_to_dict(row) if row else None
 
 
 async def list_environments(pool: asyncpg.Pool, owner_id: str) -> list[dict]:
@@ -61,7 +76,7 @@ async def list_environments(pool: asyncpg.Pool, owner_id: str) -> list[dict]:
             SELECT id, name, owner_id, language, language_version,
                    packages, file_structure, scripts,
                    docker_image, build_status,
-                   course_id, assignment_id, created_at, updated_at
+                   created_at, updated_at
             FROM environments
             WHERE owner_id = $1
             ORDER BY created_at DESC
@@ -93,6 +108,51 @@ async def update_environment_build_status(
         )
 
 
+async def upsert_assignment_environment(
+    pool: asyncpg.Pool,
+    course_id: int,
+    assignment_id: int,
+    environment_id: str,
+) -> None:
+    """Insert or update the environment linked to a course/assignment pair."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO assignment_environments (course_id, assignment_id, environment_id)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (course_id, assignment_id)
+            DO UPDATE SET environment_id = EXCLUDED.environment_id,
+                          created_at = CURRENT_TIMESTAMP
+            """,
+            course_id,
+            assignment_id,
+            environment_id,
+        )
+
+
+async def get_assignment_environment(
+    pool: asyncpg.Pool,
+    course_id: int,
+    assignment_id: int,
+) -> dict | None:
+    """Return the environment linked to a course/assignment, or None."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT e.id, e.name, e.owner_id, e.language, e.language_version,
+                   e.packages, e.file_structure, e.scripts,
+                   e.docker_image, e.build_status,
+                   e.created_at, e.updated_at
+            FROM assignment_environments ae
+            JOIN environments e ON e.id = ae.environment_id
+            WHERE ae.course_id = $1 AND ae.assignment_id = $2
+            """,
+            course_id,
+            assignment_id,
+        )
+    return _row_to_dict(row) if row else None
+
+
 def _row_to_dict(row) -> dict:
     return {
         "id": str(row["id"]),
@@ -105,8 +165,6 @@ def _row_to_dict(row) -> dict:
         "scripts": row["scripts"],
         "docker_image": row["docker_image"],
         "build_status": row["build_status"],
-        "course_id": row["course_id"],
-        "assignment_id": row["assignment_id"],
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
     }

@@ -1,7 +1,7 @@
 # BridgeIDE Architecture & Implementation Plan
 
 **Living Document for Team Reference**
-*Last Updated: January 2026*
+*Last Updated: February 2026*
 
 ---
 
@@ -47,11 +47,11 @@ This document outlines three major enhancements:
 │              ┌────────┴────────────────┴─────────────┘       │
 │              │                                               │
 │              ▼                                               │
-│  ┌─────────────────┐    ┌──────────────┐    ┌─────────────┐ │
-│  │ Docker Daemon   │    │  users-db    │    │ projects-db │ │
-│  │ (project        │    │  (PostgreSQL)│    │ (PostgreSQL)│ │
-│  │  containers)    │    │  :5432       │    │  :5433      │ │
-│  └─────────────────┘    └──────────────┘    └─────────────┘ │
+│  ┌─────────────────┐    ┌──────────────────────────────────┐ │
+│  │ Docker Daemon   │    │  bridgeide (PostgreSQL)  :5432   │ │
+│  │ (project        │    │  users, sessions, refresh_tokens │ │
+│  │  containers)    │    │  environments, projects          │ │
+│  └─────────────────┘    └──────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -316,99 +316,151 @@ class DynamicProjectRegistry:
 
 ## Requirement 3: AWS Hosting Strategy
 
-### Option Comparison
+### The Core Constraint: Docker Socket
 
-| Option | Docker Socket | Auto-Scaling | Complexity | Monthly Cost |
-|--------|--------------|--------------|------------|--------------|
-| **ECS Fargate** | No | Excellent | Low | $150-500 |
-| **ECS on EC2** | Yes | Good | Medium | $100-400 |
-| **EKS (Kubernetes)** | Yes | Excellent | High | $300-800 |
-| **EC2 + Docker Compose** | Yes | Manual | Low | $50-200 |
-| **Lightsail** | Yes | Limited | Very Low | $40-160 |
+Both Foundry and Racketeer rely on `/var/run/docker.sock` in ways that cannot be trivially replaced:
+
+- **Foundry** (`image_builder.py`, `container_manager.py`): calls `docker build`, `containers.create`, `networks.create`
+- **Racketeer** (`container_service.py`, `terminal_service.py`): calls `exec_create` + `exec_start(socket=True)` to obtain a **raw persistent TCP socket** for PTY sessions, then reads it byte-by-byte in an asyncio loop
+
+The PTY socket model is incompatible with Fargate (no Docker daemon) and with AWS ECS Execute Command (SSM protocol — completely different from Docker's exec stream, high per-operation latency, requires SSM agent in every container image). **Foundry and Racketeer must run on EC2** to keep the Docker socket.
 
 ### Recommended Architecture: Hybrid ECS
 
-**Use Fargate for stateless services + EC2 for container orchestration**
-
 ```
-                    ┌─────────────────────────────────────────────┐
-                    │                   AWS VPC                    │
-                    │                                              │
-    Internet ──────►│  ┌─────────────┐                            │
-                    │  │     ALB     │    ┌───────────────────┐   │
-                    │  │   (HTTPS)   │    │  RDS PostgreSQL   │   │
-                    │  └──────┬──────┘    │  - users-db       │   │
-                    │         │           │  - projects-db    │   │
-                    │         ▼           └───────────────────┘   │
-                    │  ┌──────────────────────────────────────┐   │
-                    │  │           ECS Cluster                 │   │
-                    │  │                                       │   │
-                    │  │  ┌──────────────┐   ┌──────────────┐  │   │
-                    │  │  │   Fargate    │   │    EC2       │  │   │
-                    │  │  │  - Frontend  │   │  - Foundry   │  │   │
-                    │  │  │  - Doorman   │   │  + Docker    │  │   │
-                    │  │  │  - Racketeer │   │  + Projects  │  │   │
-                    │  │  └──────────────┘   └──────────────┘  │   │
-                    │  └──────────────────────────────────────┘   │
-                    │                                              │
-                    │  ┌──────────────────────────────────────┐   │
-                    │  │         EFS (Project Files)           │   │
-                    │  └──────────────────────────────────────┘   │
-                    └──────────────────────────────────────────────┘
+Internet
+    │
+    ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Application Load Balancer (HTTPS :443)                          │
+│  /api/doorman/*   → Doorman  (Fargate)                           │
+│  /api/foundry/*   → Foundry  (EC2)                               │
+│  /socket.io/*     → Racketeer (EC2, sticky sessions)             │
+│  /*               → Frontend (Fargate)                           │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │ Private Subnets
+             ┌─────────────┴──────────────┐
+             │                            │
+    ┌────────▼────────┐         ┌─────────▼──────────────────────┐
+    │  Fargate Tasks  │         │  ECS on EC2 (c5.xlarge)        │
+    │  ┌───────────┐  │         │                                 │
+    │  │ Frontend  │  │         │  ┌─────────┐  ┌─────────────┐  │
+    │  └───────────┘  │         │  │ Foundry │  │  Racketeer  │  │
+    │  ┌───────────┐  │         │  │ECS task │  │  ECS task   │  │
+    │  │ Doorman   │  │         │  └────┬────┘  └──────┬──────┘  │
+    │  └───────────┘  │         │       └───────────────┘         │
+    └────────┬────────┘         │       /var/run/docker.sock       │
+             │                  │                │                 │
+             │                  │  ┌─────────────▼─────────────┐  │
+             │                  │  │     Project Containers     │  │
+             │                  │  │   (bridgeide-env-* images) │  │
+             │                  │  │   per-project bridge nets  │  │
+             │                  │  │   /workspace ← EFS mount   │  │
+             │                  │  └───────────────────────────┘  │
+             │                  └─────────────────────────────────┘
+             │
+    ┌────────▼──────────────────────────────────────┐
+    │                 Private Subnet                 │
+    │  ┌──────────────────┐  ┌────────────────────┐  │
+    │  │  RDS PostgreSQL  │  │        EFS         │  │
+    │  │  db.t3.medium    │  │  /projects/{id}/   │  │
+    │  │  Multi-AZ        │  │  → /workspace      │  │
+    │  └──────────────────┘  └────────────────────┘  │
+    └────────────────────────────────────────────────┘
+
+AWS CodeBuild (isolated, on-demand):
+  Triggered by Foundry → S3 build context → docker build → ECR push
+
+Amazon ECR:
+  bridgeide-envs     — environment images (bridgeide-env-{env_id})
+  bridgeide-services — Foundry, Racketeer, Doorman, Frontend images
 ```
 
-### Why Hybrid?
+### Service Placement
 
-- **Fargate** for Frontend, Doorman, Racketeer: No Docker socket needed, auto-scales easily
-- **EC2** for Foundry: Requires Docker socket to create project containers
-- **RDS** instead of container databases: Managed, automatic backups, Multi-AZ available
-- **EFS** for project files: Shared across containers, persists across deployments
+| Service | Launch Type | Reason |
+|---------|-------------|--------|
+| Frontend | Fargate | Stateless |
+| Doorman | Fargate | Stateless, no Docker needed |
+| Foundry | ECS on EC2 | Needs Docker socket for `ContainerManager` |
+| Racketeer | ECS on EC2 | Needs Docker socket for PTY exec sessions |
+| Project containers | Docker-managed on EC2 | Started by Foundry/Racketeer via Docker SDK |
 
-### Key AWS Components
+### Image Building: AWS CodeBuild
 
-| Component | AWS Service | Purpose |
-|-----------|-------------|---------|
-| Load Balancer | Application Load Balancer | HTTPS termination, WebSocket support |
-| Compute (stateless) | ECS Fargate | Frontend, Doorman, Racketeer |
-| Compute (Docker) | ECS on EC2 | Foundry + project containers |
-| Database | RDS PostgreSQL | users-db, projects-db |
-| File Storage | EFS | Project files |
-| Secrets | Secrets Manager | JWT keys, DB passwords |
-| Container Registry | ECR | Store Docker images |
-| DNS | Route 53 | Domain management |
-| CDN (optional) | CloudFront | Static asset caching |
+Foundry's `ImageBuilder._sync_build` currently calls `docker build` via the socket. On AWS this is replaced by:
+
+1. Upload the tar build context (already assembled by `_build_tar_context`) to S3
+2. Call `boto3.client('codebuild').start_build(...)` with the S3 source
+3. Poll `codebuild.batch_get_builds()` for completion; update `build_status` in DB
+
+The CodeBuild `buildspec.yml`:
+```yaml
+version: 0.2
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password | docker login --username AWS --password-stdin $ECR_REPO
+  build:
+    commands:
+      - docker build -t $ECR_REPO:$IMAGE_TAG .
+  post_build:
+    commands:
+      - docker push $ECR_REPO:$IMAGE_TAG
+```
+
+All Dockerfile generation logic in `ImageBuilder` is unchanged — only `_sync_build` is replaced.
+
+### Project Container Lifecycle on EC2
+
+`ContainerManager` runs on the EC2 host with the Docker socket mounted. The only change needed: swap local image tags (`bridgeide-env-{id}:latest`) for full ECR URIs and add ECR auth via `boto3` before `containers.create`. The Docker SDK calls themselves (`containers.create`, `networks.create`, `container.start`) are unchanged.
+
+EFS is mounted on EC2 at `/mnt/efs`. Each project's workspace lives at `/mnt/efs/projects/{project_id}/` and is bind-mounted as `/workspace` inside the container.
+
+### WebSocket / Socket.IO (Racketeer)
+
+ALB natively supports WebSocket (HTTP/1.1 Upgrade). **Sticky sessions are required** on the Racketeer target group — Racketeer holds PTY socket state and in-memory terminal sessions per connection. If a reconnecting WebSocket lands on a different instance, those sessions are lost.
+
+- ALB target group: stickiness type `lb_cookie`, duration 86400s
+- ALB listener: `/socket.io/*` → Racketeer target group (sticky)
+
+### Database Connection
+
+The `DOORMAN_DATABASE_URL` / `FOUNDRY_DATABASE_URL` env vars are unchanged in shape. On AWS the `db` hostname becomes the RDS endpoint. Credentials are injected via ECS task definition `secrets` blocks from Secrets Manager — no code change.
+
+### Networking
+
+- **Public subnets**: ALB, NAT Gateway
+- **Private subnets**: All ECS tasks, RDS, EFS
+- Project containers NAT outbound internet through the NAT Gateway (for `pip install`, `npm install`)
+- `sg-rds`: inbound 5432 from Fargate tasks (Doorman) and EC2 workers (Foundry) only
+- `sg-efs`: inbound 2049 (NFS) from EC2 workers only
+
+### Code Changes Required
+
+Only 3 targeted changes across the entire codebase:
+
+| File | Change |
+|------|--------|
+| `foundry/services/image_builder.py` | Replace `_sync_build` (Docker socket) with S3 upload + CodeBuild call. Everything else unchanged. |
+| `foundry/services/container_manager.py` | Swap local image tags for ECR URIs; add ECR auth before `containers.create`. Docker SDK calls unchanged. |
+| `racketeer/models/project.py` | Replace static `projects.json` registry with dynamic DB/Foundry API lookup. `Project` dataclass unchanged. |
 
 ### Cost Estimate (Monthly)
 
 | Component | Service | Cost |
 |-----------|---------|------|
 | Application Load Balancer | ALB | ~$25 |
-| ECS Fargate (3 services, 0.5 vCPU, 1GB each) | Fargate | ~$50-100 |
-| ECS EC2 (2x t3.medium) | EC2 | ~$60-120 |
-| RDS PostgreSQL (2x db.t3.micro) | RDS | ~$30 |
-| EFS (50GB) | EFS | ~$15 |
-| ECR | Container Registry | ~$5 |
-| Data Transfer | Various | ~$20-50 |
-| **Total** | | **$205-345/month** |
-
-### WebSocket Considerations
-
-For Racketeer's Socket.IO connections:
-- Enable **sticky sessions** on ALB target group
-- Use **connection draining** for graceful shutdowns
-- Consider **Redis adapter** for Socket.IO if scaling horizontally
-
-### Alternative: Simple EC2 Start
-
-For initial deployment or tight budget, a single EC2 instance with Docker Compose works:
-
-```bash
-# On EC2 instance
-docker compose -f docker-compose.production.yml up -d
-```
-
-**Pros:** Simple, cheap (~$50/month), full Docker socket access
-**Cons:** No auto-scaling, single point of failure
+| Fargate (Frontend + Doorman) | Fargate | ~$40 |
+| EC2 — 2x c5.xlarge (1yr Reserved) | EC2 | ~$85 |
+| RDS PostgreSQL db.t3.medium Multi-AZ | RDS | ~$60 |
+| EFS (50GB + provisioned throughput) | EFS | ~$25 |
+| ECR (10GB) | ECR | ~$10 |
+| CodeBuild (100 builds/month) | CodeBuild | ~$5 |
+| S3 + Secrets Manager + Route 53 | Various | ~$10 |
+| NAT Gateway | NAT | ~$35 |
+| Data transfer | Various | ~$20 |
+| **Total** | | **~$315/month** |
 
 ---
 
@@ -487,12 +539,13 @@ docker compose -f docker-compose.production.yml up -d
 | File | Purpose |
 |------|---------|
 | `racketeer/adapters/websocket_adapter.py` | WebSocket handlers - add auth here |
-| `racketeer/models/project.py` | Replace static registry |
+| `racketeer/models/project.py` | Replace static registry with DB lookup |
 | `foundry/main.py` | Add project/permission APIs |
 | `doorman/main.py` | Add JWT verification API |
 | `docker-compose.yml` | Current container configuration |
-| `foundry/db/init.sql` | Projects database schema |
-| `doorman/db/init.sql` | Users/permissions schema |
+| `db/init.sql` | Unified database schema (all tables) |
+| `foundry/services/image_builder.py` | Replace Docker build with CodeBuild (AWS) |
+| `foundry/services/container_manager.py` | Swap local image tags for ECR URIs (AWS) |
 
 ---
 

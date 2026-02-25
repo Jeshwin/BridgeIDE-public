@@ -5,7 +5,8 @@ from aiohttp_cors import setup as cors_setup, ResourceOptions
 
 from config import settings
 from db.db import close_db, init_db
-from routes.environments import get_environments, post_environment
+from routes.assignments import get_assignment_env, put_assignment_env
+from routes.environments import get_environment_by_id, get_environments, post_environment
 from services.image_builder import ImageBuilder
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,9 @@ def create_app() -> web.Application:
     app.router.add_get("/health", health)
     app.router.add_post("/api/environments", post_environment)
     app.router.add_get("/api/environments", get_environments)
+    app.router.add_get("/api/environments/{env_id}", get_environment_by_id)
+    app.router.add_get("/api/assignments/{course_id}/{assignment_id}/environment", get_assignment_env)
+    app.router.add_put("/api/assignments/{course_id}/{assignment_id}/environment", put_assignment_env)
 
     return app
 

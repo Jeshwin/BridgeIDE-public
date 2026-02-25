@@ -7,7 +7,7 @@ from pathlib import Path
 import jwt
 from aiohttp import web
 
-from db.db import create_environment, list_environments
+from db.db import create_environment, get_environment, list_environments
 
 
 def _bearer_token(request: web.Request) -> str | None:
@@ -95,8 +95,6 @@ async def post_environment(request: web.Request) -> web.Response:
         "packages": spec.get("packages", []),
         "file_structure": spec.get("file_structure", []),
         "scripts": spec.get("scripts", {}),
-        "course_id": spec.get("course_id"),
-        "assignment_id": spec.get("assignment_id"),
     }
 
     # Insert environment row (build_status defaults to 'pending' in DB)
@@ -146,3 +144,14 @@ async def get_environments(request: web.Request) -> web.Response:
     pool = request.app["db"]
     envs = await list_environments(pool, user_id)
     return web.json_response(envs)
+
+
+async def get_environment_by_id(request: web.Request) -> web.Response:
+    """GET /api/environments/{env_id} — fetch a single environment."""
+    _require_user(request)
+    env_id = request.match_info["env_id"]
+    pool = request.app["db"]
+    env = await get_environment(pool, env_id)
+    if env is None:
+        raise web.HTTPNotFound(text="Environment not found")
+    return web.json_response(env)

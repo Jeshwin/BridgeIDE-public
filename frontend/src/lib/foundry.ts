@@ -10,6 +10,7 @@ export type FileEntry = {
   name: string;
   type: "file" | "folder";
   locked?: boolean;
+  children?: FileEntry[];
 };
 
 export type ScriptEntry = {
@@ -37,8 +38,6 @@ export type Environment = {
   packages: PackageEntry[];
   file_structure: FileEntry[];
   scripts: Scripts;
-  course_id: number | null;
-  assignment_id: number | null;
   docker_image: string | null;
   build_status: string;
   created_at: string;
@@ -52,22 +51,24 @@ export type CreateEnvironmentPayload = {
   packages: PackageEntry[];
   file_structure: FileEntry[];
   scripts: Scripts;
-  course_id?: number;
-  assignment_id?: number;
 };
+
+function authHeaders(): HeadersInit {
+  const token = getAccessToken();
+  if (!token) throw new Error("Not authenticated");
+  return { Authorization: `Bearer ${token}` };
+}
 
 export async function createEnvironment(
   payload: CreateEnvironmentPayload,
   scriptFiles: ScriptFiles = {},
   workspaceFiles: File[] = [],
 ): Promise<Environment> {
-  const token = getAccessToken();
-  if (!token) throw new Error("Not authenticated");
+  const headers = authHeaders();
 
   const fd = new FormData();
   fd.append("spec", JSON.stringify(payload));
 
-  // Workspace starter files — preserve relative path within the folder
   for (const file of workspaceFiles) {
     const rel = file.webkitRelativePath
       ? file.webkitRelativePath.split("/").slice(1).join("/")
@@ -75,7 +76,6 @@ export async function createEnvironment(
     fd.append("workspace_files", file, rel);
   }
 
-  // Script phase files — preserve relative path within each phase folder
   for (const file of scriptFiles.run ?? []) {
     const rel = file.webkitRelativePath
       ? file.webkitRelativePath.split("/").slice(1).join("/")
@@ -97,8 +97,7 @@ export async function createEnvironment(
 
   const r = await fetch(`${API.foundry}/api/environments`, {
     method: "POST",
-    // No Content-Type header — browser sets multipart boundary automatically
-    headers: { Authorization: `Bearer ${token}` },
+    headers,
     body: fd,
   });
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to create environment");
@@ -106,14 +105,38 @@ export async function createEnvironment(
 }
 
 export async function fetchEnvironments(): Promise<Environment[]> {
-  const token = getAccessToken();
-  if (!token) throw new Error("Not authenticated");
   const r = await fetch(`${API.foundry}/api/environments`, {
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
   });
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to load environments");
   return r.json();
+}
+
+export async function fetchAssignmentEnvironment(
+  courseId: number,
+  assignmentId: number,
+): Promise<Environment | null> {
+  const r = await fetch(
+    `${API.foundry}/api/assignments/${courseId}/${assignmentId}/environment`,
+    { headers: authHeaders() },
+  );
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to load assignment environment");
+  return r.json();
+}
+
+export async function setAssignmentEnvironment(
+  courseId: number,
+  assignmentId: number,
+  environmentId: string,
+): Promise<void> {
+  const r = await fetch(
+    `${API.foundry}/api/assignments/${courseId}/${assignmentId}/environment`,
+    {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ environment_id: environmentId }),
+    },
+  );
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to set environment");
 }
