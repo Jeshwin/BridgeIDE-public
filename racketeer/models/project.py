@@ -80,6 +80,16 @@ class ProjectRegistry:
         """
         return list(self._projects.keys())
 
+    def register_project(self, name: str, project: Project) -> None:
+        """
+        Register a dynamically-created project at runtime.
+
+        Args:
+            name: Project name/slug
+            project: Project instance
+        """
+        self._projects[name] = project
+
     def get_all_projects(self) -> Dict[str, Project]:
         """
         Get all projects.

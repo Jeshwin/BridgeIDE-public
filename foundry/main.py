@@ -7,6 +7,8 @@ from config import settings
 from db.db import close_db, init_db
 from routes.assignments import get_assignment_env, put_assignment_env
 from routes.environments import get_environment_by_id, get_environments, post_environment
+from routes.projects import get_or_create_project
+from services.container_manager import ContainerManager
 from services.image_builder import ImageBuilder
 
 logger = logging.getLogger(__name__)
@@ -32,12 +34,27 @@ async def close_image_builder(app: web.Application) -> None:
         app["image_builder"].close()
 
 
+async def init_container_manager(app: web.Application) -> None:
+    try:
+        app["container_manager"] = ContainerManager(app["config"].foundry_docker_socket)
+    except Exception as exc:
+        logger.warning("ContainerManager unavailable (Docker not connected): %s", exc)
+        app["container_manager"] = None
+
+
+async def close_container_manager(app: web.Application) -> None:
+    if app.get("container_manager"):
+        app["container_manager"].close()
+
+
 def create_app() -> web.Application:
     app = web.Application()
     app["config"] = settings
 
     app.on_startup.append(init_db)
     app.on_startup.append(init_image_builder)
+    app.on_startup.append(init_container_manager)
+    app.on_cleanup.append(close_container_manager)
     app.on_cleanup.append(close_image_builder)
     app.on_cleanup.append(close_db)
 
@@ -52,6 +69,7 @@ def create_app() -> web.Application:
     app.router.add_get("/api/environments/{env_id}", get_environment_by_id)
     app.router.add_get("/api/assignments/{course_id}/{assignment_id}/environment", get_assignment_env)
     app.router.add_put("/api/assignments/{course_id}/{assignment_id}/environment", put_assignment_env)
+    app.router.add_get("/api/projects/me/{course_id}/{assignment_id}", get_or_create_project)
 
     return app
 

@@ -44,6 +44,23 @@ export type Environment = {
   updated_at: string;
 };
 
+export type Project = {
+  id: string;
+  name: string;
+  slug: string;
+  user_id: string;
+  group_canvas_id: number | null;
+  environment_id: string;
+  course_id: number;
+  assignment_id: number;
+  container_name: string;
+  working_dir: string;
+  docker_image: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CreateEnvironmentPayload = {
   name: string;
   language: string;
@@ -139,4 +156,23 @@ export async function setAssignmentEnvironment(
     },
   );
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to set environment");
+}
+
+export async function getOrCreateProject(
+  courseId: number,
+  assignmentId: number,
+  groupCanvasId?: number | null,
+): Promise<Project> {
+  const params = groupCanvasId != null ? `?group_canvas_id=${groupCanvasId}` : "";
+  const r = await fetch(
+    `${API.foundry}/api/projects/me/${courseId}/${assignmentId}${params}`,
+    { headers: authHeaders() },
+  );
+  if (r.status === 404) throw new Error("No environment assigned to this assignment yet");
+  if (r.status === 409) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(body.error ?? "Environment is still building");
+  }
+  if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to provision workspace");
+  return r.json();
 }

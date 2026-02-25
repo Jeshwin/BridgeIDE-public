@@ -1,7 +1,16 @@
 "use client";
 
-import { ChangeEvent, KeyboardEvent, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, File, Folder, Lock, LockOpen, Plus, X } from "lucide-react";
+import {ChangeEvent, KeyboardEvent, useRef, useState} from "react";
+import {
+    ChevronDown,
+    ChevronRight,
+    File,
+    Folder,
+    Lock,
+    LockOpen,
+    Plus,
+    X,
+} from "lucide-react";
 
 import {
     Dialog,
@@ -12,10 +21,10 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import {Button} from "@/components/ui/button";
+import {Input} from "@/components/ui/input";
+import {Label} from "@/components/ui/label";
+import {Badge} from "@/components/ui/badge";
 import {
     Select,
     SelectContent,
@@ -31,6 +40,7 @@ import {
     NodeJSIcon,
     PythonIcon,
     RIcon,
+    RustIcon,
 } from "@/components/icons/languages/icons";
 import {
     createEnvironment,
@@ -39,7 +49,7 @@ import {
     type ScriptFiles,
     type Scripts,
 } from "@/lib/foundry";
-import { errMsg } from "@/lib/utils";
+import {errMsg} from "@/lib/utils";
 
 // ---- Language / version definitions ----
 
@@ -48,6 +58,7 @@ type LanguageOption = {
     label: string;
     Icon: (props: React.SVGProps<SVGSVGElement>) => JSX.Element;
     versions: string[];
+    packagePlaceholder: string;
 };
 
 const LANGUAGES: LanguageOption[] = [
@@ -55,37 +66,50 @@ const LANGUAGES: LanguageOption[] = [
         value: "python",
         label: "Python",
         Icon: PythonIcon,
-        versions: ["3.12", "3.11", "3.10", "3.9"],
+        versions: ["3.13", "3.12", "3.11", "3.10", "3.9"],
+        packagePlaceholder: "numpy 1.26",
     },
     {
         value: "nodejs",
         label: "Node.js",
         Icon: NodeJSIcon,
         versions: ["22", "20", "18"],
+        packagePlaceholder: "lodash 4.17",
     },
     {
         value: "c",
         label: "C",
         Icon: CIcon,
-        versions: ["C17", "C11", "C99"],
+        versions: ["C23", "C17", "C11", "C99"],
+        packagePlaceholder: "libssl-dev (apt package name)",
     },
     {
         value: "cpp",
         label: "C++",
         Icon: CppIcon,
-        versions: ["C++23", "C++20", "C++17"],
+        versions: ["C++23", "C++20", "C++17", "C++14", "C++11"],
+        packagePlaceholder: "libssl-dev (apt package name)",
     },
     {
         value: "java",
         label: "Java",
         Icon: JavaIcon,
         versions: ["21", "17", "11"],
+        packagePlaceholder: "Use pom.xml or build.gradle in starter files",
     },
     {
         value: "r",
         label: "R",
         Icon: RIcon,
         versions: ["4.4", "4.3", "4.2"],
+        packagePlaceholder: "ggplot2",
+    },
+    {
+        value: "rust",
+        label: "Rust",
+        Icon: RustIcon,
+        versions: ["stable", "nightly"],
+        packagePlaceholder: "serde 1.0",
     },
 ];
 
@@ -94,10 +118,10 @@ const LANGUAGES: LanguageOption[] = [
 // A path is an array of indices into nested children arrays, e.g. [0, 2, 1]
 type TreePath = number[];
 
-function getNode(tree: FileEntry[], path: TreePath): FileEntry {
-    let node: FileEntry = tree[path[0]];
+function getNode(tree: FileEntry[], path: TreePath): FileEntry | undefined {
+    let node: FileEntry | undefined = tree[path[0]];
     for (let i = 1; i < path.length; i++) {
-        node = node.children![path[i]];
+        node = node?.children?.[path[i]];
     }
     return node;
 }
@@ -105,14 +129,17 @@ function getNode(tree: FileEntry[], path: TreePath): FileEntry {
 function updateNode(
     tree: FileEntry[],
     path: TreePath,
-    updater: (node: FileEntry) => FileEntry,
+    updater: (node: FileEntry) => FileEntry
 ): FileEntry[] {
     if (path.length === 1) {
         return tree.map((n, i) => (i === path[0] ? updater(n) : n));
     }
     return tree.map((n, i) => {
         if (i !== path[0]) return n;
-        return { ...n, children: updateNode(n.children ?? [], path.slice(1), updater) };
+        return {
+            ...n,
+            children: updateNode(n.children ?? [], path.slice(1), updater),
+        };
     });
 }
 
@@ -122,11 +149,15 @@ function removeNode(tree: FileEntry[], path: TreePath): FileEntry[] {
     }
     return tree.map((n, i) => {
         if (i !== path[0]) return n;
-        return { ...n, children: removeNode(n.children ?? [], path.slice(1)) };
+        return {...n, children: removeNode(n.children ?? [], path.slice(1))};
     });
 }
 
-function addNode(tree: FileEntry[], path: TreePath, entry: FileEntry): FileEntry[] {
+function addNode(
+    tree: FileEntry[],
+    path: TreePath,
+    entry: FileEntry
+): FileEntry[] {
     // path points to the folder to add into; empty path = root
     if (path.length === 0) {
         return [...tree, entry];
@@ -134,9 +165,12 @@ function addNode(tree: FileEntry[], path: TreePath, entry: FileEntry): FileEntry
     return tree.map((n, i) => {
         if (i !== path[0]) return n;
         if (path.length === 1) {
-            return { ...n, children: [...(n.children ?? []), entry] };
+            return {...n, children: [...(n.children ?? []), entry]};
         }
-        return { ...n, children: addNode(n.children ?? [], path.slice(1), entry) };
+        return {
+            ...n,
+            children: addNode(n.children ?? [], path.slice(1), entry),
+        };
     });
 }
 
@@ -147,26 +181,39 @@ type TreeEditorProps = {
     onChange: (tree: FileEntry[]) => void;
 };
 
-function TreeEditor({ tree, onChange }: TreeEditorProps) {
+function TreeEditor({tree, onChange}: TreeEditorProps) {
     // Selected folder path for adding items; null = root
     const [selectedFolder, setSelectedFolder] = useState<TreePath | null>(null);
 
     function handleAddFile() {
         const path = selectedFolder ?? [];
-        onChange(addNode(tree, path, { name: "newfile.txt", type: "file", locked: false }));
+        onChange(
+            addNode(tree, path, {
+                name: "newfile.txt",
+                type: "file",
+                locked: false,
+            })
+        );
     }
 
     function handleAddFolder() {
         const path = selectedFolder ?? [];
-        onChange(addNode(tree, path, { name: "newfolder", type: "folder", locked: false, children: [] }));
+        onChange(
+            addNode(tree, path, {
+                name: "newfolder",
+                type: "folder",
+                locked: false,
+                children: [],
+            })
+        );
     }
 
     function handleRename(path: TreePath, name: string) {
-        onChange(updateNode(tree, path, (n) => ({ ...n, name })));
+        onChange(updateNode(tree, path, (n) => ({...n, name})));
     }
 
     function handleToggleLock(path: TreePath) {
-        onChange(updateNode(tree, path, (n) => ({ ...n, locked: !n.locked })));
+        onChange(updateNode(tree, path, (n) => ({...n, locked: !n.locked})));
     }
 
     function handleRemove(path: TreePath) {
@@ -187,30 +234,51 @@ function TreeEditor({ tree, onChange }: TreeEditorProps) {
             <div className="flex items-center justify-between">
                 <Label>File Structure</Label>
                 <div className="flex gap-1">
-                    <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleAddFile}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-xs"
+                        onClick={handleAddFile}
+                    >
                         <File className="size-3 mr-1" /> File
                     </Button>
-                    <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleAddFolder}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-xs"
+                        onClick={handleAddFolder}
+                    >
                         <Folder className="size-3 mr-1" /> Folder
                     </Button>
                 </div>
             </div>
-            {selectedFolder !== null && (
-                <p className="text-xs text-muted-foreground">
-                    Adding into:{" "}
-                    <span className="font-mono">{getNode(tree, selectedFolder).name}</span>{" "}
-                    <button
-                        type="button"
-                        className="underline"
-                        onClick={() => setSelectedFolder(null)}
-                    >
-                        (switch to root)
-                    </button>
-                </p>
-            )}
+            {selectedFolder !== null && (() => {
+                const node = getNode(tree, selectedFolder);
+                if (!node) {
+                    setSelectedFolder(null);
+                    return null;
+                }
+                return (
+                    <p className="text-xs text-muted-foreground">
+                        Adding into:{" "}
+                        <span className="font-mono">{node.name}</span>{" "}
+                        <button
+                            type="button"
+                            className="underline"
+                            onClick={() => setSelectedFolder(null)}
+                        >
+                            (switch to root)
+                        </button>
+                    </p>
+                );
+            })()}
             <div className="rounded-md border bg-muted/20 min-h-[120px] p-2 flex flex-col gap-0.5 overflow-y-auto max-h-64">
                 {tree.length === 0 && (
-                    <p className="text-xs text-muted-foreground p-2">No files added yet</p>
+                    <p className="text-xs text-muted-foreground p-2">
+                        No files added yet
+                    </p>
                 )}
                 <TreeNodes
                     nodes={tree}
@@ -303,17 +371,24 @@ function TreeNodeRow({
     return (
         <>
             <div
-                className={`flex items-center gap-1 group rounded px-1 py-0.5 cursor-pointer ${isSelectedFolder ? "bg-muted" : "hover:bg-muted/50"}`}
-                style={{ paddingLeft: `${depth * 14 + 4}px` }}
+                className={`flex items-center gap-1 group rounded pr-1 py-0.5 cursor-pointer ${isSelectedFolder ? "bg-muted" : "hover:bg-muted/50"}`}
+                style={{paddingLeft: `${depth * 16 + 4}px`}}
                 onClick={() => onSelect(path, node.type)}
             >
                 {isFolder ? (
                     <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setOpen((v) => !v);
+                        }}
                         className="shrink-0 text-muted-foreground"
                     >
-                        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                        {open ? (
+                            <ChevronDown className="size-3" />
+                        ) : (
+                            <ChevronRight className="size-3" />
+                        )}
                     </button>
                 ) : (
                     <span className="size-3 shrink-0" />
@@ -331,19 +406,25 @@ function TreeNodeRow({
                 />
                 <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); onToggleLock(path); }}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleLock(path);
+                    }}
                     className="shrink-0 opacity-50 hover:opacity-100"
                     title={node.locked ? "Unlock file" : "Lock file"}
                 >
                     {node.locked ? (
-                        <Lock className="size-3 text-foreground" />
+                        <Lock className="size-3 text-yellow-500" />
                     ) : (
                         <LockOpen className="size-3 text-muted-foreground" />
                     )}
                 </button>
                 <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); onRemove(path); }}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onRemove(path);
+                    }}
                     className="opacity-0 group-hover:opacity-100 shrink-0 rounded hover:bg-muted p-0.5"
                     aria-label={`Remove ${node.name}`}
                 >
@@ -395,7 +476,7 @@ const INITIAL_STATE: FormState = {
     packages: [],
     file_structure: [],
     workspaceFiles: [],
-    scripts: { build: null, run: null, test: null },
+    scripts: {build: null, run: null, test: null},
 };
 
 // ---- Folder label helper ----
@@ -404,6 +485,45 @@ function folderLabel(files: File[]): string {
     if (!files.length) return "No folder selected";
     const folder = files[0].webkitRelativePath.split("/")[0];
     return `${folder}/ (${files.length} file${files.length === 1 ? "" : "s"})`;
+}
+
+// ---- Parse a FileList into a FileEntry tree ----
+// Strips the top-level folder name so the tree starts at its contents.
+
+function parseFilesIntoTree(files: File[]): FileEntry[] {
+    const root: FileEntry[] = [];
+
+    for (const file of files) {
+        // webkitRelativePath: "rootfolder/src/main.py"
+        const parts = file.webkitRelativePath.split("/");
+        // Drop the root folder name (index 0) so the tree starts at its contents
+        const pathParts = parts.slice(1);
+        if (pathParts.length === 0) continue;
+
+        let current = root;
+        for (let i = 0; i < pathParts.length - 1; i++) {
+            const dirName = pathParts[i];
+            let dir = current.find(
+                (e) => e.type === "folder" && e.name === dirName
+            );
+            if (!dir) {
+                dir = {
+                    name: dirName,
+                    type: "folder",
+                    locked: false,
+                    children: [],
+                };
+                current.push(dir);
+            }
+            current = dir.children!;
+        }
+        const fileName = pathParts[pathParts.length - 1];
+        // Skip macOS metadata files
+        if (fileName.startsWith(".")) continue;
+        current.push({name: fileName, type: "file", locked: false});
+    }
+
+    return root;
 }
 
 // ---- Component ----
@@ -426,11 +546,12 @@ export default function CreateEnvironmentButton({
     const buildRef = useRef<HTMLInputElement>(null);
     const testRef = useRef<HTMLInputElement>(null);
 
-    const scriptRefs = { run: runRef, build: buildRef, test: testRef } as const;
+    const scriptRefs = {run: runRef, build: buildRef, test: testRef} as const;
 
     // ---- Language helpers ----
 
-    const currentLang = LANGUAGES.find((l) => l.value === form.language) ?? LANGUAGES[0];
+    const currentLang =
+        LANGUAGES.find((l) => l.value === form.language) ?? LANGUAGES[0];
 
     function handleLanguageChange(lang: string) {
         const langDef = LANGUAGES.find((l) => l.value === lang)!;
@@ -475,7 +596,11 @@ export default function CreateEnvironmentButton({
 
     function handleWorkspaceFolderSelect(e: ChangeEvent<HTMLInputElement>) {
         const files = Array.from(e.target.files ?? []);
-        setForm((prev) => ({ ...prev, workspaceFiles: files }));
+        setForm((prev) => ({
+            ...prev,
+            workspaceFiles: files,
+            file_structure: parseFilesIntoTree(files),
+        }));
     }
 
     // ---- Script folder pickers ----
@@ -490,7 +615,7 @@ export default function CreateEnvironmentButton({
             scripts: {
                 ...prev.scripts,
                 [key]: files.length
-                    ? { files, entrypoint: prev.scripts[key]?.entrypoint ?? "" }
+                    ? {files, entrypoint: prev.scripts[key]?.entrypoint ?? ""}
                     : null,
             },
         }));
@@ -520,11 +645,11 @@ export default function CreateEnvironmentButton({
         try {
             const scriptsMeta: Scripts = {};
             if (form.scripts.build?.entrypoint)
-                scriptsMeta.build = { entrypoint: form.scripts.build.entrypoint };
+                scriptsMeta.build = {entrypoint: form.scripts.build.entrypoint};
             if (form.scripts.run?.entrypoint)
-                scriptsMeta.run = { entrypoint: form.scripts.run.entrypoint };
+                scriptsMeta.run = {entrypoint: form.scripts.run.entrypoint};
             if (form.scripts.test?.entrypoint)
-                scriptsMeta.test = { entrypoint: form.scripts.test.entrypoint };
+                scriptsMeta.test = {entrypoint: form.scripts.test.entrypoint};
 
             const scriptFiles: ScriptFiles = {
                 run: form.scripts.run?.files ?? null,
@@ -542,7 +667,7 @@ export default function CreateEnvironmentButton({
                     scripts: scriptsMeta,
                 },
                 scriptFiles,
-                form.workspaceFiles,
+                form.workspaceFiles
             );
             onSuccess?.();
             setOpen(false);
@@ -649,7 +774,7 @@ export default function CreateEnvironmentButton({
                             <Label>Packages</Label>
                             <div className="flex gap-2">
                                 <Input
-                                    placeholder="numpy 1.26"
+                                    placeholder={currentLang.packagePlaceholder}
                                     value={form.packageSearch}
                                     onChange={(e) =>
                                         setForm((prev) => ({
@@ -704,7 +829,10 @@ export default function CreateEnvironmentButton({
                                         ["test", "Test"],
                                     ] as [keyof typeof form.scripts, string][]
                                 ).map(([key, label]) => (
-                                    <div key={key} className="flex flex-col gap-1">
+                                    <div
+                                        key={key}
+                                        className="flex flex-col gap-1"
+                                    >
                                         <span className="text-xs text-muted-foreground font-medium">
                                             {label}
                                         </span>
@@ -717,7 +845,10 @@ export default function CreateEnvironmentButton({
                                                 multiple
                                                 className="hidden"
                                                 onChange={(e) =>
-                                                    handleScriptFolderSelect(key, e)
+                                                    handleScriptFolderSelect(
+                                                        key,
+                                                        e
+                                                    )
                                                 }
                                             />
                                             <Button
@@ -726,22 +857,33 @@ export default function CreateEnvironmentButton({
                                                 size="sm"
                                                 className="text-xs shrink-0"
                                                 onClick={() =>
-                                                    scriptRefs[key].current?.click()
+                                                    scriptRefs[
+                                                        key
+                                                    ].current?.click()
                                                 }
                                             >
                                                 Choose Folder
                                             </Button>
                                             <span className="text-xs text-muted-foreground truncate">
                                                 {form.scripts[key]?.files.length
-                                                    ? folderLabel(form.scripts[key]!.files)
+                                                    ? folderLabel(
+                                                          form.scripts[key]!
+                                                              .files
+                                                      )
                                                     : "No folder"}
                                             </span>
                                         </div>
                                         <Input
                                             placeholder="entrypoint (e.g. run.sh)"
-                                            value={form.scripts[key]?.entrypoint ?? ""}
+                                            value={
+                                                form.scripts[key]?.entrypoint ??
+                                                ""
+                                            }
                                             onChange={(e) =>
-                                                handleEntrypointChange(key, e.target.value)
+                                                handleEntrypointChange(
+                                                    key,
+                                                    e.target.value
+                                                )
                                             }
                                             className="text-xs"
                                         />
@@ -753,20 +895,13 @@ export default function CreateEnvironmentButton({
 
                     {/* ---- Right column ---- */}
                     <div className="flex flex-col gap-4">
-                        {/* File Structure — nested tree editor */}
-                        <TreeEditor
-                            tree={form.file_structure}
-                            onChange={(tree) =>
-                                setForm((prev) => ({ ...prev, file_structure: tree }))
-                            }
-                        />
-
-                        {/* Workspace Starter Files */}
+                        {/* Workspace Starter Files — above the tree */}
                         <div className="flex flex-col gap-1.5">
                             <Label>Starter Files</Label>
                             <p className="text-xs text-muted-foreground">
-                                Upload a folder of starter files to pre-populate{" "}
-                                <code>/workspace</code> in the image.
+                                Upload a folder to pre-populate{" "}
+                                <code>/workspace</code>. The file structure
+                                below will be updated automatically.
                             </p>
                             <div className="flex items-center gap-2">
                                 <input
@@ -783,7 +918,9 @@ export default function CreateEnvironmentButton({
                                     variant="outline"
                                     size="sm"
                                     className="text-xs shrink-0"
-                                    onClick={() => workspaceRef.current?.click()}
+                                    onClick={() =>
+                                        workspaceRef.current?.click()
+                                    }
                                 >
                                     Choose Folder
                                 </Button>
@@ -799,6 +936,7 @@ export default function CreateEnvironmentButton({
                                             setForm((prev) => ({
                                                 ...prev,
                                                 workspaceFiles: [],
+                                                file_structure: [],
                                             }))
                                         }
                                         className="rounded hover:bg-muted p-0.5 shrink-0"
@@ -809,6 +947,17 @@ export default function CreateEnvironmentButton({
                                 )}
                             </div>
                         </div>
+
+                        {/* File Structure — nested tree editor */}
+                        <TreeEditor
+                            tree={form.file_structure}
+                            onChange={(tree) =>
+                                setForm((prev) => ({
+                                    ...prev,
+                                    file_structure: tree,
+                                }))
+                            }
+                        />
                     </div>
                 </div>
 

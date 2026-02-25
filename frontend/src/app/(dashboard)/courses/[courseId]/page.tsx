@@ -200,7 +200,7 @@ export default function CoursePage() {
                     <tr key={a.id} className="border-b last:border-0 hover:bg-muted/30">
                       <td className="p-3">
                         <Link
-                          href={`/codespace?course=${courseId}&assignment=${a.id}`}
+                          href={`/codespace?course=${courseId}&assignment=${a.id}${a.group_canvas_id != null ? `&group=${a.group_canvas_id}` : ""}`}
                           className="font-medium text-primary hover:underline"
                         >
                           {a.name}

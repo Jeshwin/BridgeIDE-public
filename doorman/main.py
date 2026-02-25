@@ -288,7 +288,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                     "course_code": "DEV101" if course_id == 1 else f"DEV{course_id}",
                 },
                 "assignments": [
-                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—"}
+                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
                 ] if course_id == 1 else [],
                 "is_teacher": bool(user.get("is_teacher", False)),
             }
@@ -332,6 +332,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
         due_at = _format_due(a.get("due_at"))
         gcid = a.get("group_category_id")
         group_name = "—"
+        group_canvas_id = None
         if gcid:
             try:
                 for g in await api.get_group_category_groups(gcid):
@@ -340,6 +341,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                         group_name = (
                             g.get("name") or my_group_names.get(gid) or f"Group {gid}"
                         )
+                        group_canvas_id = gid
                         break
             except Exception:
                 pass
@@ -347,6 +349,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                 for gid in my_gids:
                     if gid in my_group_names:
                         group_name = my_group_names[gid]
+                        group_canvas_id = gid
                         break
         rows.append(
             {
@@ -354,6 +357,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                 "name": a.get("name") or "Assignment",
                 "due_at": due_at,
                 "group_name": group_name,
+                "group_canvas_id": group_canvas_id,
             }
         )
     return web.json_response(

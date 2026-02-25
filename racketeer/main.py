@@ -9,6 +9,7 @@ import socketio
 import aiohttp.web
 
 from racketeer.config.settings import Settings
+from racketeer.db.db import init_db, close_db
 from racketeer.models.project import ProjectRegistry
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
@@ -76,7 +77,20 @@ async def create_app():
     )
     logger.info("Socket.IO server created")
 
-    # Initialize WebSocket adapter
+    # Create aiohttp app
+    app = aiohttp.web.Application()
+
+    # Store settings for DB init hook
+    app["settings"] = settings
+
+    # Register DB lifecycle hooks
+    app.on_startup.append(init_db)
+    app.on_cleanup.append(close_db)
+
+    # Attach Socket.IO to aiohttp
+    sio.attach(app)
+
+    # Initialize WebSocket adapter (db_pool resolved at connection time from app["db"])
     adapter = WebSocketAdapter(
         sio,
         container_service,
@@ -84,14 +98,9 @@ async def create_app():
         terminal_service,
         project_registry,
         collab_manager,
+        app,
     )
     logger.info("WebSocket adapter initialized")
-
-    # Create aiohttp app
-    app = aiohttp.web.Application()
-
-    # Attach Socket.IO to aiohttp
-    sio.attach(app)
 
     # Add health check endpoint
     async def health_check(request):

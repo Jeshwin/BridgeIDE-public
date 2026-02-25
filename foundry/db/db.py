@@ -153,6 +153,119 @@ async def get_assignment_environment(
     return _row_to_dict(row) if row else None
 
 
+async def get_project_for_user(
+    pool: asyncpg.Pool,
+    user_id: str,
+    course_id: int,
+    assignment_id: int,
+) -> dict | None:
+    """Return the solo project for a user on a given course/assignment, or None."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, name, slug, user_id, group_canvas_id, environment_id,
+                   course_id, assignment_id, container_name, working_dir,
+                   docker_image, status, created_at, updated_at
+            FROM projects
+            WHERE user_id = $1 AND course_id = $2 AND assignment_id = $3
+              AND group_canvas_id IS NULL
+            """,
+            user_id,
+            course_id,
+            assignment_id,
+        )
+    return _project_row_to_dict(row) if row else None
+
+
+async def get_project_for_group(
+    pool: asyncpg.Pool,
+    group_canvas_id: int,
+    course_id: int,
+    assignment_id: int,
+) -> dict | None:
+    """Return the shared project for a Canvas group on a given course/assignment, or None."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, name, slug, user_id, group_canvas_id, environment_id,
+                   course_id, assignment_id, container_name, working_dir,
+                   docker_image, status, created_at, updated_at
+            FROM projects
+            WHERE group_canvas_id = $1 AND course_id = $2 AND assignment_id = $3
+            """,
+            group_canvas_id,
+            course_id,
+            assignment_id,
+        )
+    return _project_row_to_dict(row) if row else None
+
+
+async def create_project(pool: asyncpg.Pool, data: dict) -> dict:
+    """Insert a new project row and return it as a dict."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            INSERT INTO projects
+                (id, name, slug, user_id, group_canvas_id, environment_id,
+                 course_id, assignment_id, container_name, working_dir,
+                 docker_image, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            RETURNING id, name, slug, user_id, group_canvas_id, environment_id,
+                      course_id, assignment_id, container_name, working_dir,
+                      docker_image, status, created_at, updated_at
+            """,
+            data["id"],
+            data["name"],
+            data["slug"],
+            data["user_id"],
+            data.get("group_canvas_id"),
+            data["environment_id"],
+            data["course_id"],
+            data["assignment_id"],
+            data["container_name"],
+            data.get("working_dir", "/workspace"),
+            data["docker_image"],
+            data.get("status", "running"),
+        )
+    return _project_row_to_dict(row)
+
+
+async def update_project_status(
+    pool: asyncpg.Pool,
+    project_id: str,
+    status: str,
+) -> None:
+    """Update the status of a project."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            UPDATE projects SET status = $1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2
+            """,
+            status,
+            project_id,
+        )
+
+
+def _project_row_to_dict(row) -> dict:
+    return {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "slug": row["slug"],
+        "user_id": str(row["user_id"]),
+        "group_canvas_id": row["group_canvas_id"],
+        "environment_id": str(row["environment_id"]),
+        "course_id": row["course_id"],
+        "assignment_id": row["assignment_id"],
+        "container_name": row["container_name"],
+        "working_dir": row["working_dir"],
+        "docker_image": row["docker_image"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat(),
+        "updated_at": row["updated_at"].isoformat(),
+    }
+
+
 def _row_to_dict(row) -> dict:
     return {
         "id": str(row["id"]),

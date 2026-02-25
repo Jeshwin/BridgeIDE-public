@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Docker configuration
     docker_socket: str = "unix:///var/run/docker.sock"
 
+    # Database configuration
+    database_url: str = "postgresql://bridgeide:bridgeide_secret@db:5432/bridgeide"
+
     # Project configuration
     projects_config_path: str = "racketeer/config/projects.json"
 
