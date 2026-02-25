@@ -8,10 +8,11 @@ import {useSearchParams} from "next/navigation";
 import {ProjectProvider} from "@/components/codespace/projectContext";
 import Navbar from "@/components/codespace/navbar/navbar";
 import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
-import {BedDouble, File, Loader2, Terminal, Worm} from "lucide-react";
+import {BedDouble, File, Home, Loader2, Terminal} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
 import {getAccessToken} from "@/lib/auth";
 import {getOrCreateProject} from "@/lib/foundry";
+import WelcomeTab from "@/components/codespace/welcomeTab";
 
 export default function CodespacePage() {
     const searchParams = useSearchParams();
@@ -59,7 +60,11 @@ export default function CodespacePage() {
                 setProvisioning(false);
             })
             .catch((err: unknown) => {
-                setProvisionError(err instanceof Error ? err.message : "Failed to provision workspace");
+                setProvisionError(
+                    err instanceof Error
+                        ? err.message
+                        : "Failed to provision workspace"
+                );
                 setProvisioning(false);
             });
     }, [courseParam, assignmentParam, groupParam, directProjectName]);
@@ -85,11 +90,17 @@ export default function CodespacePage() {
             direction: "column",
             children: [
                 {
+                    // tabs: [
+                    //     new TabData("main.py", {
+                    //         type: "editor",
+                    //         projectPath: "main.py",
+                    //         icon: <Worm className="size-4" />,
+                    //     }),
+                    // ],
                     tabs: [
-                        new TabData("main.py", {
-                            type: "editor",
-                            projectPath: "main.py",
-                            icon: <Worm className="size-4" />,
+                        new TabData("Welcome", {
+                            type: "welcome",
+                            icon: <Home className="size-4" />,
                         }),
                     ],
                     selectedIndex: 0,
@@ -143,6 +154,9 @@ export default function CodespacePage() {
     const renderPane = (tab: TabData) => {
         if (tab.options.type === "editor") {
             return <CodeEditor filePath={tab.options.projectPath as string} />;
+        }
+        if (tab.options.type === "welcome") {
+            return <WelcomeTab />;
         }
         if (tab.name === "Shell") {
             return <CloudShell tabId={tab.id} />;

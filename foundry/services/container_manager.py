@@ -34,26 +34,28 @@ class ContainerManager:
     def _container_name(self, project_id: str) -> str:
         return f"project-{project_id[:8]}"
 
+    def _volume_name(self, project_id: str) -> str:
+        return f"project-{project_id[:8]}-workspace"
+
     async def create_project_container(
         self,
         project_id: str,
         template_image: str,
-        project_files_path: str,
         mem_limit: str = "512m",
         cpu_quota: int = 50000,
     ) -> Optional[str]:
         """
         Create an isolated container for a project.
 
-        Creates a dedicated Docker bridge network for the container so it
-        cannot reach other project containers or infrastructure services.
-        Outbound internet access is preserved (no internal: true) so the
-        container can run npm/pip/git inside user code.
+        Creates a dedicated Docker bridge network and a named Docker volume for
+        the container. The named volume is seeded from the image's /workspace/
+        content on first use (Docker's built-in volume initialisation behaviour),
+        so starter files defined in the environment image appear automatically.
+        Subsequent container starts reuse the same volume, preserving student edits.
 
         Args:
             project_id: UUID of the project (first 8 chars used for naming)
             template_image: Docker image to use (must exist locally or in registry)
-            project_files_path: Host path to mount at /workspace
             mem_limit: Memory limit (default 512m)
             cpu_quota: CPU quota in microseconds per 100ms period (default 50000 = 50%)
 
@@ -62,6 +64,7 @@ class ContainerManager:
         """
         network_name = self._network_name(project_id)
         container_name = self._container_name(project_id)
+        volume_name = self._volume_name(project_id)
 
         try:
             # 1. Create a dedicated per-project network.
@@ -78,9 +81,10 @@ class ContainerManager:
             )
             logger.info(f"Created network {network_name} for project {project_id[:8]}")
 
-            # 2. Create the container with no network initially, then connect
-            #    it to the dedicated network. This is the recommended Docker
-            #    pattern for attaching a container to a specific network.
+            # 2. Create the container with a named volume at /workspace.
+            #    Docker seeds the named volume from the image's /workspace/ content
+            #    on first use, making starter files available to the student without
+            #    any host-side file copying.
             container = self.client.containers.create(
                 image=template_image,
                 name=container_name,
@@ -88,10 +92,10 @@ class ContainerManager:
                 tty=True,
                 stdin_open=True,
                 working_dir="/workspace",
-                volumes={project_files_path: {"bind": "/workspace", "mode": "rw"}},
+                volumes={volume_name: {"bind": "/workspace", "mode": "rw"}},
                 mem_limit=mem_limit,
                 cpu_quota=cpu_quota,
-                network_mode="none",  # Temporarily disconnected; connected below
+                network=network_name,
                 security_opt=["no-new-privileges:true"],
                 cap_drop=["ALL"],
                 labels={
@@ -101,12 +105,9 @@ class ContainerManager:
                 },
             )
 
-            # 3. Connect the container to its dedicated network.
-            network.connect(container)
-
             logger.info(
                 f"Created container {container_name} (id={container.id[:12] if container.id else -1}) "
-                f"on network {network_name}"
+                f"on network {network_name} with volume {volume_name}"
             )
             return container.id
 
@@ -161,12 +162,13 @@ class ContainerManager:
 
     async def delete_project_container(self, project_id: str) -> bool:
         """
-        Stop and remove a project container and its dedicated network.
+        Stop and remove a project container, its dedicated network, and its workspace volume.
 
         Returns True if cleanup succeeded (or resources were already absent).
         """
         container_name = self._container_name(project_id)
         network_name = self._network_name(project_id)
+        volume_name = self._volume_name(project_id)
         success = True
 
         # Stop and remove container
@@ -185,6 +187,16 @@ class ContainerManager:
 
         # Remove the dedicated network
         await self._cleanup_network(network_name)
+
+        # Remove the workspace volume
+        try:
+            volume = self.client.volumes.get(volume_name)
+            volume.remove()
+            logger.info(f"Removed volume {volume_name}")
+        except docker.errors.NotFound:
+            pass
+        except docker.errors.APIError as e:
+            logger.warning(f"Could not remove volume {volume_name}: {e}")
 
         return success
 

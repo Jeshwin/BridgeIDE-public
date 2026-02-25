@@ -1,7 +1,5 @@
 """Foundry project routes — provision and retrieve student project containers."""
 
-import shutil
-from pathlib import Path
 from uuid import uuid4
 
 import jwt
@@ -112,19 +110,13 @@ async def get_or_create_project(request: web.Request) -> web.Response:
     slug = f"proj-{project_id[:8]}"
     container_name = f"project-{project_id[:8]}"
 
-    # Copy workspace starter files into project-specific directory
-    env_workspace = Path(config.foundry_environments_path) / env["id"] / "workspace"
-    project_workspace = Path(config.foundry_environments_path) / project_id / "workspace"
-    if env_workspace.exists():
-        shutil.copytree(str(env_workspace), str(project_workspace))
-    else:
-        project_workspace.mkdir(parents=True, exist_ok=True)
-
-    # Create and start the Docker container
+    # Create and start the Docker container.
+    # Starter files reach /workspace via Docker's named-volume seeding: the image
+    # has COPY workspace/ /workspace/, and Docker populates the named volume from
+    # the image on first use automatically.
     container_id = await container_manager.create_project_container(
         project_id=project_id,
         template_image=env["docker_image"],
-        project_files_path=str(project_workspace),
     )
     if container_id is None:
         raise web.HTTPInternalServerError(text="Failed to create project container")

@@ -19,7 +19,7 @@ import {ProjectStructureProvider} from "./projectStructureProvider";
 import RenderElements from "./renderElements";
 import LoadingSpinner from "@/components/loadingspinner";
 
-export default function FileExplorer({showExplorer}) {
+export default function FileExplorer({showExplorer}: {showExplorer: boolean}) {
     const {socket} = useContext(ProjectContext);
     const [projectStructure, setProjectStructure] =
         useState<ProjectStructure>();
@@ -37,7 +37,10 @@ export default function FileExplorer({showExplorer}) {
 
         socket.emit("getProjectStructure", (val) => {
             if (val && val.success) {
-                console.log("getProjectStructure =>", parseProjectStructure(val.data));
+                console.log(
+                    "getProjectStructure =>",
+                    parseProjectStructure(val.data)
+                );
                 setProjectStructure(parseProjectStructure(val.data));
             }
         });

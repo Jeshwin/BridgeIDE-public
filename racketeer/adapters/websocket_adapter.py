@@ -106,15 +106,18 @@ class WebSocketAdapter:
                         project = Project(
                             name=row["slug"],
                             container_name=row["container_name"],
-                            working_dir=row["working_dir"],
                             image=row["docker_image"],
                         )
                         self.project_registry.register_project(project_name, project)
-                        logger.info(f"Registered dynamic project from DB: {project_name}")
+                        logger.info(
+                            f"Registered dynamic project from DB: {project_name}"
+                        )
                     else:
                         logger.warning(f"Invalid project: {project_name}")
                         await self.sio.emit(
-                            "folderError", f"Project '{project_name}' not found", room=sid
+                            "folderError",
+                            f"Project '{project_name}' not found",
+                            room=sid,
                         )
                         await self.sio.disconnect(sid)
                         return False
