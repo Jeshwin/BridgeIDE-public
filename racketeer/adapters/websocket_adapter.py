@@ -3,8 +3,10 @@
 from racketeer.utils.auth_jwt import decode_token
 from racketeer.services.collab_manager import CollabManager
 from racketeer.utils.color import _deterministic_color
+from racketeer.db.db import get_project_by_slug
+from racketeer.models.project import Project
 import socketio
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
@@ -26,6 +28,7 @@ class WebSocketAdapter:
         terminal_service: TerminalService,
         project_registry: ProjectRegistry,
         collab_manager: CollabManager,
+        app: Any = None,
     ):
         """
         Initialize WebSocket adapter.
@@ -36,6 +39,8 @@ class WebSocketAdapter:
             file_service: File service
             terminal_service: Terminal service
             project_registry: Project registry
+            collab_manager: Collaboration manager
+            app: aiohttp Application instance (for DB pool access)
         """
         self.sio = sio
         self.container_service = container_service
@@ -43,6 +48,7 @@ class WebSocketAdapter:
         self.terminal_service = terminal_service
         self.project_registry = project_registry
         self.collab_manager = collab_manager
+        self.app = app
 
         # Track socket to project mapping
         self.socket_projects: Dict[str, str] = {}
@@ -91,14 +97,37 @@ class WebSocketAdapter:
 
             logger.info(f"Client connecting: {sid}, project: {project_name}")
 
-            # Validate project exists
+            # Validate project exists — check static registry first, then DB
             if not self.project_registry.project_exists(project_name):
-                logger.warning(f"Invalid project: {project_name}")
-                await self.sio.emit(
-                    "folderError", f"Project '{project_name}' not found", room=sid
-                )
-                await self.sio.disconnect(sid)
-                return False
+                db_pool = self.app["db"] if self.app and "db" in self.app else None
+                if db_pool is not None:
+                    row = await get_project_by_slug(db_pool, project_name)
+                    if row:
+                        project = Project(
+                            name=row["slug"],
+                            container_name=row["container_name"],
+                            image=row["docker_image"],
+                        )
+                        self.project_registry.register_project(project_name, project)
+                        logger.info(
+                            f"Registered dynamic project from DB: {project_name}"
+                        )
+                    else:
+                        logger.warning(f"Invalid project: {project_name}")
+                        await self.sio.emit(
+                            "folderError",
+                            f"Project '{project_name}' not found",
+                            room=sid,
+                        )
+                        await self.sio.disconnect(sid)
+                        return False
+                else:
+                    logger.warning(f"Invalid project: {project_name}")
+                    await self.sio.emit(
+                        "folderError", f"Project '{project_name}' not found", room=sid
+                    )
+                    await self.sio.disconnect(sid)
+                    return False
 
             # Store project association
             self.socket_projects[sid] = project_name

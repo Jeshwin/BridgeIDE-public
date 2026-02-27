@@ -19,6 +19,7 @@ export type Assignment = {
   name: string;
   due_at: string;
   group_name: string;
+  group_canvas_id: number | null;
 };
 
 export type CourseDetail = {

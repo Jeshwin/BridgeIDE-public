@@ -117,6 +117,8 @@ async def auth_dev_login(request: web.Request) -> web.Response:
     email = request.query.get("email", "").strip()
     display_name = request.query.get("display_name", "").strip()
     user_id_str = request.query.get("user_id", "").strip()
+    is_teacher_str = request.query.get("is_teacher", "false").lower()
+    is_teacher = is_teacher_str in ("true", "1", "yes")
 
     if not email:
         raise web.HTTPBadRequest(text="email is required")
@@ -131,7 +133,7 @@ async def auth_dev_login(request: web.Request) -> web.Response:
             raise web.HTTPBadRequest(text="user_id must be a valid UUID")
 
     user = await get_or_create_user_by_email(
-        email=email, display_name=display_name, user_id=user_id
+        email=email, display_name=display_name, user_id=user_id, is_teacher=is_teacher
     )
     jwt_token = create_token(user_id=UUID(user["id"]), email=user["email"])
     return web.HTTPFound(
@@ -237,7 +239,11 @@ async def api_courses(request: web.Request) -> web.Response:
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
     if not canvas_id:
-        raise web.HTTPUnauthorized(text="No Canvas account linked")
+        # Dev users (no Canvas account) get a single stub course
+        role = "Teacher" if user.get("is_teacher") else "Student"
+        return web.json_response([
+            {"id": 1, "name": "Dev Course", "course_code": "DEV101", "role": role}
+        ])
     api = await _canvas_api_for_user(UUID(user["id"]))
     try:
         courses = await api.get_user_courses()
@@ -267,12 +273,27 @@ async def api_courses(request: web.Request) -> web.Response:
 async def api_course_detail(request: web.Request) -> web.Response:
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
-    if not canvas_id:
-        raise web.HTTPUnauthorized(text="No Canvas account linked")
     try:
         course_id = int(request.match_info["course_id"])
     except (ValueError, KeyError):
         raise web.HTTPBadRequest(text="Invalid course id")
+
+    # Dev users (no Canvas account) get a stub response using their is_teacher flag
+    if not canvas_id:
+        return web.json_response(
+            {
+                "course": {
+                    "id": course_id,
+                    "name": "Dev Course" if course_id == 1 else f"Dev Course {course_id}",
+                    "course_code": "DEV101" if course_id == 1 else f"DEV{course_id}",
+                },
+                "assignments": [
+                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
+                ] if course_id == 1 else [],
+                "is_teacher": bool(user.get("is_teacher", False)),
+            }
+        )
+
     api = await _canvas_api_for_user(UUID(user["id"]))
     try:
         course = await api.get_course(course_id)
@@ -311,6 +332,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
         due_at = _format_due(a.get("due_at"))
         gcid = a.get("group_category_id")
         group_name = "—"
+        group_canvas_id = None
         if gcid:
             try:
                 for g in await api.get_group_category_groups(gcid):
@@ -319,6 +341,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                         group_name = (
                             g.get("name") or my_group_names.get(gid) or f"Group {gid}"
                         )
+                        group_canvas_id = gid
                         break
             except Exception:
                 pass
@@ -326,6 +349,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                 for gid in my_gids:
                     if gid in my_group_names:
                         group_name = my_group_names[gid]
+                        group_canvas_id = gid
                         break
         rows.append(
             {
@@ -333,6 +357,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
                 "name": a.get("name") or "Assignment",
                 "due_at": due_at,
                 "group_name": group_name,
+                "group_canvas_id": group_canvas_id,
             }
         )
     return web.json_response(

@@ -197,6 +197,33 @@ export function RustIcon({
     );
 }
 
+export function RIcon({
+    className,
+    ...props
+}: React.HTMLAttributes<HTMLOrSVGElement>) {
+    return (
+        <svg
+            viewBox="0 0 128 128"
+            xmlns="http://www.w3.org/2000/svg"
+            className={cn("size-4", className)}
+            {...props}
+        >
+            <circle cx="64" cy="64" r="60" fill="#2369BD" />
+            <text
+                x="64"
+                y="88"
+                textAnchor="middle"
+                fontSize="72"
+                fontWeight="bold"
+                fontFamily="serif"
+                fill="white"
+            >
+                R
+            </text>
+        </svg>
+    );
+}
+
 export function SwiftIcon({
     className,
     ...props

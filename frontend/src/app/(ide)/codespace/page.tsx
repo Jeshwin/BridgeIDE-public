@@ -8,20 +8,71 @@ import {useSearchParams} from "next/navigation";
 import {ProjectProvider} from "@/components/codespace/projectContext";
 import Navbar from "@/components/codespace/navbar/navbar";
 import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
-import {BedDouble, File, Terminal, Worm} from "lucide-react";
+import {BedDouble, File, Home, Loader2, Terminal} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
 import {getAccessToken} from "@/lib/auth";
-import {useUser} from "@/hooks/use-user";
+import {getOrCreateProject} from "@/lib/foundry";
+import WelcomeTab from "@/components/codespace/welcomeTab";
 
 export default function CodespacePage() {
     const searchParams = useSearchParams();
-    const projectName = searchParams.get("project") || "TheRoost"; // Get `project` or default to "TheRoost"
+
+    // Dynamic project provisioning via course+assignment params
+    const courseParam = searchParams.get("course");
+    const assignmentParam = searchParams.get("assignment");
+    const groupParam = searchParams.get("group");
+
+    // Fallback: direct ?project= param for backwards compat
+    const directProjectName = searchParams.get("project");
+
+    const [projectName, setProjectName] = useState<string | null>(
+        directProjectName ?? null
+    );
+    const [provisionError, setProvisionError] = useState<string | null>(null);
+    const [provisioning, setProvisioning] = useState(
+        !directProjectName && !!(courseParam && assignmentParam)
+    );
+
     const [socket, setSocket] = useState<Socket>();
     const [showExplorer, setShowExplorer] = useState<boolean>(true);
     const [initialLayout, setInitialLayout] = useState<LaymanLayout>();
 
+    // Provision project from course/assignment params
     useEffect(() => {
-        // Connect to the socket.io server
+        if (directProjectName || !courseParam || !assignmentParam) return;
+
+        const courseId = parseInt(courseParam, 10);
+        const assignmentId = parseInt(assignmentParam, 10);
+        const groupCanvasId = groupParam ? parseInt(groupParam, 10) : null;
+
+        if (isNaN(courseId) || isNaN(assignmentId)) {
+            setProvisionError("Invalid course or assignment ID");
+            setProvisioning(false);
+            return;
+        }
+
+        setProvisioning(true);
+        setProvisionError(null);
+
+        getOrCreateProject(courseId, assignmentId, groupCanvasId)
+            .then((project) => {
+                setProjectName(project.slug);
+                setProvisioning(false);
+            })
+            .catch((err: unknown) => {
+                setProvisionError(
+                    err instanceof Error
+                        ? err.message
+                        : "Failed to provision workspace"
+                );
+                setProvisioning(false);
+            });
+    }, [courseParam, assignmentParam, groupParam, directProjectName]);
+
+    // Connect socket once project name is known
+    useEffect(() => {
+        if (!projectName) return;
+
         const newSocket = io(`http://localhost:3333`, {
             query: {project: projectName},
             auth: {token: getAccessToken()},
@@ -30,7 +81,7 @@ export default function CodespacePage() {
         setSocket(newSocket);
 
         return () => {
-            newSocket.disconnect(); // Cleanup socket on unmount
+            newSocket.disconnect();
         };
     }, [projectName]);
 
@@ -39,11 +90,17 @@ export default function CodespacePage() {
             direction: "column",
             children: [
                 {
+                    // tabs: [
+                    //     new TabData("main.py", {
+                    //         type: "editor",
+                    //         projectPath: "main.py",
+                    //         icon: <Worm className="size-4" />,
+                    //     }),
+                    // ],
                     tabs: [
-                        new TabData("main.py", {
-                            type: "editor",
-                            projectPath: "main.py",
-                            icon: <Worm className="size-4" />,
+                        new TabData("Welcome", {
+                            type: "welcome",
+                            icon: <Home className="size-4" />,
                         }),
                     ],
                     selectedIndex: 0,
@@ -62,13 +119,44 @@ export default function CodespacePage() {
         });
     }, []);
 
+    if (provisioning) {
+        return (
+            <div className="w-full h-screen flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                <Loader2 className="size-8 animate-spin" />
+                <p className="text-sm">Provisioning your workspace…</p>
+            </div>
+        );
+    }
+
+    if (provisionError) {
+        return (
+            <div className="w-full h-screen flex flex-col items-center justify-center gap-3">
+                <p className="text-destructive text-sm">{provisionError}</p>
+                <button
+                    className="text-xs underline text-muted-foreground"
+                    onClick={() => window.location.reload()}
+                >
+                    Try again
+                </button>
+            </div>
+        );
+    }
+
     if (!socket || !projectName || !initialLayout) {
-        return <div>Loading...</div>;
+        return (
+            <div className="w-full h-screen flex items-center justify-center text-muted-foreground">
+                <Loader2 className="size-5 animate-spin mr-2" />
+                <span className="text-sm">Connecting…</span>
+            </div>
+        );
     }
 
     const renderPane = (tab: TabData) => {
         if (tab.options.type === "editor") {
             return <CodeEditor filePath={tab.options.projectPath as string} />;
+        }
+        if (tab.options.type === "welcome") {
+            return <WelcomeTab />;
         }
         if (tab.name === "Shell") {
             return <CloudShell tabId={tab.id} />;

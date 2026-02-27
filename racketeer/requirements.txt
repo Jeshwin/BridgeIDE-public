@@ -6,6 +6,9 @@ aiohttp>=3.9.0
 # Docker SDK
 docker>=7.0.0
 
+# Database
+asyncpg>=0.29.0
+
 # Configuration and validation
 pydantic>=2.5.0
 pydantic-settings>=2.1.0
