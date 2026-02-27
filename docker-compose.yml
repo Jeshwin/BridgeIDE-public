@@ -52,6 +52,7 @@ services:
       - CANVAS_REDIRECT_URI=http://localhost:3000/api/doorman/auth/canvas/callback
       - CANVAS_CLIENT_SECRET=${CANVAS_CLIENT_SECRET:-}
       - FRONTEND_URL=http://localhost:3000
+      - DEV_AUTH_BYPASS=false
     volumes:
       - ./doorman:/app/doorman
     depends_on:
@@ -162,6 +163,7 @@ services:
       - NEXT_PUBLIC_DOORMAN_URL=http://localhost:3334
       - NEXT_PUBLIC_FOUNDRY_URL=http://localhost:3335
       - NEXT_TELEMETRY_DISABLED=1
+      - NEXT_PUBLIC_DEV_AUTH_BYPASS=false
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/public:/app/public
