@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
+    # Cerberus integration
+    cerberus_url: str = "http://cerberus:3336"
+    cerberus_internal_token: str = ""
+    heartbeat_interval_seconds: int = 60
+
     # Terminal defaults
     default_terminal_rows: int = 30
     default_terminal_cols: int = 80

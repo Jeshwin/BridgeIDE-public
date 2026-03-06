@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+redis[hiredis]
+docker
+asyncpg
+pydantic-settings
+httpx
+python-dotenv
