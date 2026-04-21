@@ -1,6 +1,5 @@
 """Container management service using Docker SDK."""
 
-import asyncio
 from typing import Optional, Tuple, Any
 import docker
 from docker.models.containers import Container
@@ -59,117 +58,6 @@ class ContainerService:
             logger.error(f"Error getting container {project.container_name}: {e}")
             return None
 
-    async def is_running(self, project_name: str) -> bool:
-        """
-        Check if project container is running.
-
-        Args:
-            project_name: Project name
-
-        Returns:
-            True if container is running, False otherwise
-        """
-        project = self.project_registry.get_project(project_name)
-        if not project:
-            logger.warning(f"Project not found: {project_name}")
-            return False
-
-        container = self._get_container(project)
-        if not container:
-            return False
-
-        # Reload to get fresh status
-        container.reload()
-        return container.status == "running"
-
-    async def start_container(self, project_name: str) -> bool:
-        """
-        Start project container (create if doesn't exist).
-
-        Args:
-            project_name: Project name
-
-        Returns:
-            True if successful, False otherwise
-        """
-        project = self.project_registry.get_project(project_name)
-        if not project:
-            logger.error(f"Project not found: {project_name}")
-            return False
-
-        try:
-            container = self._get_container(project)
-
-            if container:
-                # Container exists, check status
-                container.reload()
-                if container.status == "running":
-                    logger.info(f"Container already running: {project.container_name}")
-                    return True
-                elif container.status in ["created", "exited", "paused"]:
-                    # Start existing container
-                    logger.info(f"Starting container: {project.container_name}")
-                    container.start()
-                    # Wait briefly for container to start
-                    await asyncio.sleep(0.5)
-                    return True
-                else:
-                    logger.warning(f"Container in unexpected state: {container.status}")
-                    return False
-            else:
-                # Container doesn't exist - this shouldn't happen in our setup
-                # but we'll log it
-                logger.error(
-                    f"Container {project.container_name} not found. "
-                    "Please ensure containers are defined in docker-compose.yml"
-                )
-                return False
-
-        except APIError as e:
-            logger.error(f"Docker API error starting container {project.container_name}: {e}")
-            return False
-        except Exception as e:
-            logger.error(f"Unexpected error starting container {project.container_name}: {e}")
-            return False
-
-    async def stop_container(self, project_name: str, timeout: int = 10) -> bool:
-        """
-        Stop project container.
-
-        Args:
-            project_name: Project name
-            timeout: Timeout in seconds before killing container
-
-        Returns:
-            True if successful, False otherwise
-        """
-        project = self.project_registry.get_project(project_name)
-        if not project:
-            logger.error(f"Project not found: {project_name}")
-            return False
-
-        try:
-            container = self._get_container(project)
-            if not container:
-                logger.info(f"Container not found (already stopped?): {project.container_name}")
-                return True
-
-            container.reload()
-            if container.status == "running":
-                logger.info(f"Stopping container: {project.container_name}")
-                container.stop(timeout=timeout)
-                return True
-            else:
-                logger.info(f"Container not running: {project.container_name} (status: {container.status})")
-                return True
-
-        except APIError as e:
-            logger.error(f"Docker API error stopping container {project.container_name}: {e}")
-            return False
-        except Exception as e:
-            logger.error(f"Unexpected error stopping container {project.container_name}: {e}")
-            return False
-
     async def exec_command(
         self,
         project_name: str,
@@ -193,15 +81,14 @@ class ContainerService:
         if not project:
             return (1, "", f"Project not found: {project_name}")
 
-        # Ensure container is running
-        if not await self.is_running(project_name):
-            success = await self.start_container(project_name)
-            if not success:
-                return (1, "", f"Failed to start container for project: {project_name}")
-
         container = self._get_container(project)
         if not container:
             return (1, "", f"Container not found: {project.container_name}")
+
+        # Verify the container is actually running before exec
+        container.reload()
+        if container.status != "running":
+            return (1, "", f"Container not running: {project.container_name} (status: {container.status})")
 
         try:
             # Execute command
@@ -251,16 +138,17 @@ class ContainerService:
             logger.error(f"Project not found: {project_name}")
             return None
 
-        # Ensure container is running
-        if not await self.is_running(project_name):
-            success = await self.start_container(project_name)
-            if not success:
-                logger.error(f"Failed to start container for project: {project_name}")
-                return None
-
         container = self._get_container(project)
         if not container:
             logger.error(f"Container not found: {project.container_name}")
+            return None
+
+        # Verify the container is actually running before exec
+        container.reload()
+        if container.status != "running":
+            logger.error(
+                f"Container not running: {project.container_name} (status: {container.status})"
+            )
             return None
 
         try:

@@ -1,13 +1,16 @@
 """WebSocket adapter for Socket.IO communication."""
 
+import time
+
 from racketeer.utils.auth_jwt import decode_token
 from racketeer.services.collab_manager import CollabManager
 from racketeer.utils.color import _deterministic_color
 from racketeer.db.db import get_project_by_slug
 from racketeer.models.project import Project
 import socketio
-from typing import Dict, Optional, Any
+from typing import Dict, Optional, Any, Set
 
+from racketeer.clients.cerberus_client import CerberusClient
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
 from racketeer.services.terminal_service import TerminalService
@@ -29,6 +32,7 @@ class WebSocketAdapter:
         project_registry: ProjectRegistry,
         collab_manager: CollabManager,
         app: Any = None,
+        cerberus_client: Optional[CerberusClient] = None,
     ):
         """
         Initialize WebSocket adapter.
@@ -41,6 +45,7 @@ class WebSocketAdapter:
             project_registry: Project registry
             collab_manager: Collaboration manager
             app: aiohttp Application instance (for DB pool access)
+            cerberus_client: Cerberus lifecycle client
         """
         self.sio = sio
         self.container_service = container_service
@@ -49,6 +54,7 @@ class WebSocketAdapter:
         self.project_registry = project_registry
         self.collab_manager = collab_manager
         self.app = app
+        self.cerberus_client = cerberus_client
 
         # Track socket to project mapping
         self.socket_projects: Dict[str, str] = {}
@@ -62,8 +68,35 @@ class WebSocketAdapter:
             str, set
         ] = {}  # sid -> set of file_keys opened by this sid
 
+        # Heartbeat tracking: project_name -> last heartbeat monotonic time
+        self._last_heartbeat: Dict[str, float] = {}
+
+        # Cache of read-only projects (populated via heartbeat responses)
+        self._read_only_projects: Set[str] = set()
+
         # Register event handlers
         self._register_handlers()
+
+    async def _maybe_heartbeat(self, project_name: str) -> None:
+        """
+        Send a heartbeat to Cerberus for the given project if enough time has
+        elapsed since the last one.  Updates the read-only cache from the response.
+        """
+        if self.cerberus_client is None:
+            return
+        now = time.monotonic()
+        settings = self.app["settings"] if self.app and "settings" in self.app else None
+        interval = settings.heartbeat_interval_seconds if settings else 60
+        if now - self._last_heartbeat.get(project_name, 0) > interval:
+            self._last_heartbeat[project_name] = now
+            try:
+                result = await self.cerberus_client.heartbeat(project_name)
+                if result.get("read_only"):
+                    self._read_only_projects.add(project_name)
+                else:
+                    self._read_only_projects.discard(project_name)
+            except Exception as e:
+                logger.warning(f"Heartbeat failed for '{project_name}': {e}")
 
     def _register_handlers(self):
         """Register all Socket.IO event handlers."""
@@ -132,15 +165,21 @@ class WebSocketAdapter:
             # Store project association
             self.socket_projects[sid] = project_name
 
-            # Start container on-demand
-            success = await self.container_service.start_container(project_name)
-            if not success:
-                logger.error(f"Failed to start container for project: {project_name}")
-                await self.sio.emit(
-                    "folderError", "Failed to start project container", room=sid
+            # Start container on-demand via Cerberus
+            if self.cerberus_client is not None:
+                try:
+                    await self.cerberus_client.start_container(project_name)
+                except Exception as e:
+                    logger.error(f"Failed to start container via Cerberus for project: {project_name}: {e}")
+                    await self.sio.emit(
+                        "folderError", "Failed to start project container", room=sid
+                    )
+                    await self.sio.disconnect(sid)
+                    return False
+            else:
+                logger.warning(
+                    "CerberusClient not configured — skipping container start"
                 )
-                await self.sio.disconnect(sid)
-                return False
 
             logger.info(f"Client connected: {sid} -> {project_name}")
             return True
@@ -222,6 +261,16 @@ class WebSocketAdapter:
             if not project_name:
                 return {"accepted": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
+                return {"accepted": False, "error": "Project is read-only"}
+
             file_key = f"{project_name}:{file_path}"
             result = self.collab_manager.push_updates(
                 project_name, file_path, client_version, updates
@@ -294,6 +343,8 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
             result = await self.file_service.read_file(project_name, client_file_path)
             return result
 
@@ -310,6 +361,16 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 await self.sio.emit("fileError", "Not connected to a project", room=sid)
+                return
+
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
                 return
 
             result = await self.file_service.write_file(
@@ -347,6 +408,16 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
+                return {"success": False, "error": "Project is read-only"}
+
             item_path = action.get("itemPath", "")
             is_directory = action.get("isDirectory", False)
 
@@ -367,6 +438,16 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
+
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
+                return {"success": False, "error": "Project is read-only"}
 
             source_path = action.get("itemPath", "")
             dest_path = action.get("newItemPath", "")
@@ -401,6 +482,16 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
+                return {"success": False, "error": "Project is read-only"}
+
             item_path = action.get("itemPath", "")
 
             result = await self.file_service.delete_item(project_name, item_path)
@@ -418,6 +509,16 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
+
+            await self._maybe_heartbeat(project_name)
+
+            if project_name in self._read_only_projects:
+                await self.sio.emit(
+                    "fileError",
+                    "This project is read-only: the assignment due date has passed.",
+                    room=sid,
+                )
+                return {"success": False, "error": "Project is read-only"}
 
             item_path = action.get("itemPath", "")
 

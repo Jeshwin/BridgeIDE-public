@@ -105,6 +105,12 @@ CREATE TABLE IF NOT EXISTS projects (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Due date and read-only columns (safe for upgrades)
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS read_only BOOLEAN DEFAULT false;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS assignment_due_at TIMESTAMPTZ;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS course_id TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS assignment_id TEXT;
+
 -- =============================================================================
 -- TRIGGERS
 -- =============================================================================

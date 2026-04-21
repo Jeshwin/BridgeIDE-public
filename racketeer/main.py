@@ -9,6 +9,7 @@ import socketio
 import aiohttp.web
 
 from racketeer.config.settings import Settings
+from racketeer.clients.cerberus_client import CerberusClient
 from racketeer.db.db import init_db, close_db
 from racketeer.models.project import ProjectRegistry
 from racketeer.services.container_service import ContainerService
@@ -90,6 +91,13 @@ async def create_app():
     # Attach Socket.IO to aiohttp
     sio.attach(app)
 
+    # Initialize Cerberus client
+    cerberus_client = CerberusClient(
+        base_url=settings.cerberus_url,
+        internal_token=settings.cerberus_internal_token,
+    )
+    logger.info(f"Cerberus client initialized: {settings.cerberus_url}")
+
     # Initialize WebSocket adapter (db_pool resolved at connection time from app["db"])
     adapter = WebSocketAdapter(
         sio,
@@ -99,6 +107,7 @@ async def create_app():
         project_registry,
         collab_manager,
         app,
+        cerberus_client=cerberus_client,
     )
     logger.info("WebSocket adapter initialized")
 

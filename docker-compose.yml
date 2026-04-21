@@ -3,6 +3,21 @@ services:
   # DATABASE SERVICES
   # =============================================================================
 
+  # Redis — shared state store for Cerberus container lifecycle coordination
+  redis:
+    image: redis:7-alpine
+    command: redis-server --notify-keyspace-events Ex --save "" --appendonly no
+    ports:
+      - "6379:6379"
+    networks:
+      - infra-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   # Unified Database - PostgreSQL for all BridgeIDE services
   db:
     image: postgres:16-alpine
@@ -47,11 +62,11 @@ services:
       - DOORMAN_CORS_ORIGINS=*
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
-      - CANVAS_BASE_URL=https://bridge-canvas.duckdns.org
+      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
       - CANVAS_CLIENT_ID=10000000000003
-      - CANVAS_REDIRECT_URI=http://localhost:3000/api/doorman/auth/canvas/callback
+      - CANVAS_REDIRECT_URI=${FRONTEND_URL:-http://localhost:3000}/api/doorman/auth/canvas/callback
       - CANVAS_CLIENT_SECRET=${CANVAS_CLIENT_SECRET:-}
-      - FRONTEND_URL=http://localhost:3000
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - DEV_AUTH_BYPASS=false
     volumes:
       - ./doorman:/app/doorman
@@ -109,6 +124,37 @@ services:
       retries: 3
     restart: unless-stopped
 
+  # Cerberus - Container Lifecycle Management Service
+  cerberus:
+    build: ./cerberus
+    container_name: bridgeide-cerberus
+    ports:
+      - "3336:3336"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
+      - CERBERUS_INTERNAL_TOKEN=${CERBERUS_INTERNAL_TOKEN:-dev-secret-token}
+      - NODE_ID=local
+      - IDLE_TIMEOUT_SECONDS=600
+      - DUE_DATE_POLL_INTERVAL_SECONDS=300
+      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
+      - DOCKER_SOCKET=unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - infra-network
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3336/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   # Racketeer - Container Manager Service
   racketeer:
     build:
@@ -127,6 +173,9 @@ services:
       - RACKETEER_FOUNDRY_URL=http://foundry:3335
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
+      - CERBERUS_URL=http://cerberus:3336
+      - CERBERUS_INTERNAL_TOKEN=${CERBERUS_INTERNAL_TOKEN:-dev-secret-token}
+      - HEARTBEAT_INTERVAL_SECONDS=60
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./racketeer:/app/racketeer
@@ -134,6 +183,8 @@ services:
       doorman:
         condition: service_healthy
       foundry:
+        condition: service_healthy
+      cerberus:
         condition: service_healthy
     networks:
       - infra-network
@@ -159,9 +210,9 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=${NODE_ENV:-development}
-      - NEXT_PUBLIC_RACKETEER_URL=http://localhost:3333
-      - NEXT_PUBLIC_DOORMAN_URL=http://localhost:3334
-      - NEXT_PUBLIC_FOUNDRY_URL=http://localhost:3335
+      - NEXT_PUBLIC_RACKETEER_URL=${NEXT_PUBLIC_RACKETEER_URL:-http://localhost:3333}
+      - NEXT_PUBLIC_DOORMAN_URL=${NEXT_PUBLIC_DOORMAN_URL:-http://localhost:3334}
+      - NEXT_PUBLIC_FOUNDRY_URL=${NEXT_PUBLIC_FOUNDRY_URL:-http://localhost:3335}
       - NEXT_TELEMETRY_DISABLED=1
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=false
     volumes:
@@ -182,41 +233,6 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # =============================================================================
-  # PROJECT CONTAINERS
-  # =============================================================================
-
-  # Example Project Container
-  example-project:
-    build:
-      context: ./projects/Example
-      dockerfile: Dockerfile
-    container_name: example-project
-    volumes:
-      - ./projects/Example:/workspace
-    networks:
-      - sandbox-network
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    restart: unless-stopped
-
-  # TheRoost Project Container
-  theroost-project:
-    build:
-      context: ./projects/TheRoost
-      dockerfile: Dockerfile
-    container_name: theroost-project
-    volumes:
-      - ./projects/TheRoost:/workspace
-    networks:
-      - sandbox-network
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    restart: unless-stopped
 
 # =============================================================================
 # VOLUMES
