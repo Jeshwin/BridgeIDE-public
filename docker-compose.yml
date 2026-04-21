@@ -62,11 +62,11 @@ services:
       - DOORMAN_CORS_ORIGINS=*
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
-      - CANVAS_BASE_URL=https://bridge-canvas.duckdns.org
+      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
       - CANVAS_CLIENT_ID=10000000000003
-      - CANVAS_REDIRECT_URI=http://localhost:3000/api/doorman/auth/canvas/callback
+      - CANVAS_REDIRECT_URI=${FRONTEND_URL:-http://localhost:3000}/api/doorman/auth/canvas/callback
       - CANVAS_CLIENT_SECRET=${CANVAS_CLIENT_SECRET:-}
-      - FRONTEND_URL=http://localhost:3000
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - DEV_AUTH_BYPASS=false
     volumes:
       - ./doorman:/app/doorman
@@ -210,9 +210,9 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=${NODE_ENV:-development}
-      - NEXT_PUBLIC_RACKETEER_URL=http://localhost:3333
-      - NEXT_PUBLIC_DOORMAN_URL=http://localhost:3334
-      - NEXT_PUBLIC_FOUNDRY_URL=http://localhost:3335
+      - NEXT_PUBLIC_RACKETEER_URL=${NEXT_PUBLIC_RACKETEER_URL:-http://localhost:3333}
+      - NEXT_PUBLIC_DOORMAN_URL=${NEXT_PUBLIC_DOORMAN_URL:-http://localhost:3334}
+      - NEXT_PUBLIC_FOUNDRY_URL=${NEXT_PUBLIC_FOUNDRY_URL:-http://localhost:3335}
       - NEXT_TELEMETRY_DISABLED=1
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=false
     volumes:
@@ -233,41 +233,6 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # =============================================================================
-  # PROJECT CONTAINERS
-  # =============================================================================
-
-  # Example Project Container
-  example-project:
-    build:
-      context: ./projects/Example
-      dockerfile: Dockerfile
-    container_name: example-project
-    volumes:
-      - ./projects/Example:/workspace
-    networks:
-      - sandbox-network
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    restart: unless-stopped
-
-  # TheRoost Project Container
-  theroost-project:
-    build:
-      context: ./projects/TheRoost
-      dockerfile: Dockerfile
-    container_name: theroost-project
-    volumes:
-      - ./projects/TheRoost:/workspace
-    networks:
-      - sandbox-network
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    restart: unless-stopped
 
 # =============================================================================
 # VOLUMES
