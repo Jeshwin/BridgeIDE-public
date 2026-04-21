@@ -87,10 +87,9 @@ Update every value that has a placeholder. At minimum, change:
 ```bash
 sudo cp nginx/bridgeide.conf /etc/nginx/sites-available/bridgeide
 sudo ln -s /etc/nginx/sites-available/bridgeide /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default  # remove the nginx default page
+sudo rm -f /etc/nginx/sites-enabled/default
 
-sudo nginx -t         # verify config is valid
-sudo systemctl reload nginx
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ---
@@ -103,19 +102,36 @@ DNS must be pointing to the instance before this step.
 sudo certbot --nginx -d bridgeide.org -d www.bridgeide.org
 ```
 
-Certbot will:
-1. Verify domain ownership via the `/.well-known/acme-challenge/` path on port 80
-2. Issue a Let's Encrypt certificate
-3. Automatically patch `nginx/bridgeide.conf` with the certificate paths
-4. Set up auto-renewal via a systemd timer
+Certbot will verify domain ownership, issue the certificate, and **append the full HTTPS server block** (with SSL config and proxy settings) to the nginx config automatically.
+
+After it completes, open the config and add the WebSocket and timeout settings inside the `location /` block that certbot generated:
+
+```bash
+sudo nano /etc/nginx/sites-available/bridgeide
+```
+
+Find the `location / {` block inside the new HTTPS server and add these lines:
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Upgrade    $http_upgrade;
+proxy_set_header Connection "upgrade";
+proxy_set_header X-Real-IP         $remote_addr;
+proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_read_timeout  3600s;
+proxy_send_timeout  3600s;
+```
+
+Then test and reload:
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
 
 Verify auto-renewal is active:
 ```bash
 sudo systemctl status certbot.timer
-```
-
-Test renewal without actually renewing:
-```bash
 sudo certbot renew --dry-run
 ```
 
