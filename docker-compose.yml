@@ -3,7 +3,7 @@ services:
   # DATABASE SERVICES
   # =============================================================================
 
-  # Redis — shared state store for Cerberus container lifecycle coordination
+  # Redis — shared state store for Racketeer container lifecycle coordination
   redis:
     image: redis:7-alpine
     command: redis-server --notify-keyspace-events Ex --save "" --appendonly no
@@ -124,37 +124,6 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # Cerberus - Container Lifecycle Management Service
-  cerberus:
-    build: ./cerberus
-    container_name: bridgeide-cerberus
-    ports:
-      - "3336:3336"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
-      - CERBERUS_INTERNAL_TOKEN=${CERBERUS_INTERNAL_TOKEN:-dev-secret-token}
-      - NODE_ID=local
-      - IDLE_TIMEOUT_SECONDS=600
-      - DUE_DATE_POLL_INTERVAL_SECONDS=300
-      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
-      - DOCKER_SOCKET=unix:///var/run/docker.sock
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks:
-      - infra-network
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3336/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
   # Racketeer - Container Manager Service
   racketeer:
     build:
@@ -173,9 +142,13 @@ services:
       - RACKETEER_FOUNDRY_URL=http://foundry:3335
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
-      - CERBERUS_URL=http://cerberus:3336
-      - CERBERUS_INTERNAL_TOKEN=${CERBERUS_INTERNAL_TOKEN:-dev-secret-token}
-      - HEARTBEAT_INTERVAL_SECONDS=60
+      - RACKETEER_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
+      - RACKETEER_REDIS_URL=redis://redis:6379
+      - RACKETEER_IDLE_TIMEOUT_SECONDS=600
+      - RACKETEER_DUE_DATE_POLL_INTERVAL_SECONDS=300
+      - RACKETEER_CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
+      - RACKETEER_NODE_ID=local
+      - RACKETEER_HEARTBEAT_INTERVAL_SECONDS=60
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./racketeer:/app/racketeer
@@ -184,7 +157,7 @@ services:
         condition: service_healthy
       foundry:
         condition: service_healthy
-      cerberus:
+      redis:
         condition: service_healthy
     networks:
       - infra-network

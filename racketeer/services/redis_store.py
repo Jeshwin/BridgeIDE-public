@@ -1,4 +1,4 @@
-"""Async Redis wrapper for Cerberus container state management."""
+"""Async Redis wrapper for container state management."""
 
 import logging
 from datetime import datetime, timezone

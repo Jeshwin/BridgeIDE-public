@@ -2,8 +2,8 @@
 
 import logging
 
-from cerberus.services import redis_store
-from cerberus.services import container_lifecycle
+from racketeer.services import redis_store
+from racketeer.services import container_lifecycle
 
 logger = logging.getLogger(__name__)
 

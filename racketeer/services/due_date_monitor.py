@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 import httpx
 
-from cerberus.db import db
-from cerberus.services import redis_store
-from cerberus.services.container_lifecycle import docker_client
+from racketeer.db import db
+from racketeer.services import redis_store
+from racketeer.services.container_lifecycle import docker_client
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ async def run_due_date_monitor(settings) -> None:
     """
     if not settings.canvas_base_url:
         logger.warning(
-            "CANVAS_BASE_URL not configured — due date monitor is disabled"
+            "RACKETEER_CANVAS_BASE_URL not configured — due date monitor is disabled"
         )
         return
 

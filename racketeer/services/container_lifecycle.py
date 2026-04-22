@@ -6,15 +6,20 @@ import uuid
 
 import docker
 from docker.errors import DockerException, NotFound, APIError
-from fastapi import HTTPException
 
-from cerberus.services import redis_store
-from cerberus.db import db
+from racketeer.services import redis_store
+from racketeer.db import db
 
 logger = logging.getLogger(__name__)
 
 # Module-level Docker client — initialized on startup
 docker_client: docker.DockerClient | None = None
+
+
+class ContainerLifecycleError(Exception):
+    def __init__(self, message: str, status_code: int = 500):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def init_docker_client(docker_socket: str) -> None:
@@ -75,9 +80,9 @@ async def start_container(slug: str, settings) -> dict:
         await asyncio.sleep(0.5)
 
     if not lock_acquired:
-        raise HTTPException(
+        raise ContainerLifecycleError(
+            f"Could not acquire lock for container '{slug}' after 10 seconds",
             status_code=409,
-            detail=f"Could not acquire lock for container '{slug}' after 10 seconds",
         )
 
     try:
@@ -92,11 +97,11 @@ async def start_container(slug: str, settings) -> dict:
             }
 
         # Step 4: Look up project from DB
-        project = await db.get_project_by_slug(slug)
+        project = await db.get_project_by_slug_lifecycle(slug)
         if not project:
-            raise HTTPException(
+            raise ContainerLifecycleError(
+                f"Project '{slug}' not found in database",
                 status_code=404,
-                detail=f"Project '{slug}' not found in database",
             )
 
         container_name = project["container_name"]
@@ -113,13 +118,13 @@ async def start_container(slug: str, settings) -> dict:
             else:
                 logger.info(f"Container already running at Docker level: {container_name}")
         except NotFound:
-            raise HTTPException(
+            raise ContainerLifecycleError(
+                f"Docker container '{container_name}' not found — ensure it was created by Foundry",
                 status_code=404,
-                detail=f"Docker container '{container_name}' not found — ensure it was created by Foundry",
             )
         except APIError as e:
             logger.error(f"Docker API error starting '{container_name}': {e}")
-            raise HTTPException(status_code=500, detail=f"Docker error: {e}")
+            raise ContainerLifecycleError(f"Docker error: {e}", status_code=500)
 
         # Step 6: Record state in Redis
         await redis_store.set_container_state(
@@ -171,9 +176,9 @@ async def stop_container(slug: str, reason: str, settings) -> dict:
         await asyncio.sleep(0.5)
 
     if not lock_acquired:
-        raise HTTPException(
+        raise ContainerLifecycleError(
+            f"Could not acquire lock for container '{slug}' after 10 seconds",
             status_code=409,
-            detail=f"Could not acquire lock for container '{slug}' after 10 seconds",
         )
 
     try:
@@ -203,7 +208,7 @@ async def stop_container(slug: str, reason: str, settings) -> dict:
             )
         except APIError as e:
             logger.error(f"Docker API error stopping '{container_name}': {e}")
-            raise HTTPException(status_code=500, detail=f"Docker error: {e}")
+            raise ContainerLifecycleError(f"Docker error: {e}", status_code=500)
 
         # Step 4: Clear Redis state and heartbeat
         await redis_store.clear_container_state(slug)

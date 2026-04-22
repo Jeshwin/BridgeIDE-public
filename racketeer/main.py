@@ -3,18 +3,19 @@
 import asyncio
 import signal
 import sys
+from contextlib import suppress
 
 from racketeer.services.collab_manager import CollabManager
 import socketio
 import aiohttp.web
 
 from racketeer.config.settings import Settings
-from racketeer.clients.cerberus_client import CerberusClient
-from racketeer.db.db import init_db, close_db
+from racketeer.db.db import init_db, close_db, init_lifecycle_pool, close_lifecycle_pool
 from racketeer.models.project import ProjectRegistry
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
 from racketeer.services.terminal_service import TerminalService
+from racketeer.services import redis_store, container_lifecycle, idle_monitor, due_date_monitor
 from racketeer.adapters.websocket_adapter import WebSocketAdapter
 from racketeer.utils.logger import setup_logger, get_logger
 
@@ -88,15 +89,35 @@ async def create_app():
     app.on_startup.append(init_db)
     app.on_cleanup.append(close_db)
 
+    # Register lifecycle startup/cleanup hooks (Redis, lifecycle pool, bg tasks)
+    async def startup_lifecycle(app):
+        s = app["settings"]
+        await redis_store.init_redis(s.redis_url)
+        await init_lifecycle_pool(s.database_url)
+        container_lifecycle.init_docker_client(s.docker_socket)
+        app["bg_tasks"] = [
+            asyncio.create_task(
+                idle_monitor.run_idle_monitor(s), name="idle_monitor"
+            ),
+            asyncio.create_task(
+                due_date_monitor.run_due_date_monitor(s), name="due_date_monitor"
+            ),
+        ]
+
+    async def cleanup_lifecycle(app):
+        for task in app.get("bg_tasks", []):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        container_lifecycle.close_docker_client()
+        await redis_store.close_redis()
+        await close_lifecycle_pool()
+
+    app.on_startup.append(startup_lifecycle)
+    app.on_cleanup.append(cleanup_lifecycle)
+
     # Attach Socket.IO to aiohttp
     sio.attach(app)
-
-    # Initialize Cerberus client
-    cerberus_client = CerberusClient(
-        base_url=settings.cerberus_url,
-        internal_token=settings.cerberus_internal_token,
-    )
-    logger.info(f"Cerberus client initialized: {settings.cerberus_url}")
 
     # Initialize WebSocket adapter (db_pool resolved at connection time from app["db"])
     adapter = WebSocketAdapter(
@@ -107,7 +128,6 @@ async def create_app():
         project_registry,
         collab_manager,
         app,
-        cerberus_client=cerberus_client,
     )
     logger.info("WebSocket adapter initialized")
 

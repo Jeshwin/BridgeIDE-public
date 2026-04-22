@@ -10,7 +10,8 @@ from racketeer.models.project import Project
 import socketio
 from typing import Dict, Optional, Any, Set
 
-from racketeer.clients.cerberus_client import CerberusClient
+from racketeer.services import container_lifecycle, redis_store
+from racketeer.services.container_lifecycle import ContainerLifecycleError
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
 from racketeer.services.terminal_service import TerminalService
@@ -32,21 +33,7 @@ class WebSocketAdapter:
         project_registry: ProjectRegistry,
         collab_manager: CollabManager,
         app: Any = None,
-        cerberus_client: Optional[CerberusClient] = None,
     ):
-        """
-        Initialize WebSocket adapter.
-
-        Args:
-            sio: Socket.IO server instance
-            container_service: Container service
-            file_service: File service
-            terminal_service: Terminal service
-            project_registry: Project registry
-            collab_manager: Collaboration manager
-            app: aiohttp Application instance (for DB pool access)
-            cerberus_client: Cerberus lifecycle client
-        """
         self.sio = sio
         self.container_service = container_service
         self.file_service = file_service
@@ -54,7 +41,6 @@ class WebSocketAdapter:
         self.project_registry = project_registry
         self.collab_manager = collab_manager
         self.app = app
-        self.cerberus_client = cerberus_client
 
         # Track socket to project mapping
         self.socket_projects: Dict[str, str] = {}
@@ -79,19 +65,19 @@ class WebSocketAdapter:
 
     async def _maybe_heartbeat(self, project_name: str) -> None:
         """
-        Send a heartbeat to Cerberus for the given project if enough time has
-        elapsed since the last one.  Updates the read-only cache from the response.
+        Refresh the Redis heartbeat TTL for the given project if enough time has
+        elapsed since the last one. Updates the read-only cache from Redis.
         """
-        if self.cerberus_client is None:
-            return
         now = time.monotonic()
         settings = self.app["settings"] if self.app and "settings" in self.app else None
         interval = settings.heartbeat_interval_seconds if settings else 60
         if now - self._last_heartbeat.get(project_name, 0) > interval:
             self._last_heartbeat[project_name] = now
             try:
-                result = await self.cerberus_client.heartbeat(project_name)
-                if result.get("read_only"):
+                idle_timeout = settings.idle_timeout_seconds if settings else 600
+                await redis_store.set_heartbeat(project_name, idle_timeout)
+                read_only = await redis_store.is_readonly(project_name)
+                if read_only:
                     self._read_only_projects.add(project_name)
                 else:
                     self._read_only_projects.discard(project_name)
@@ -165,21 +151,24 @@ class WebSocketAdapter:
             # Store project association
             self.socket_projects[sid] = project_name
 
-            # Start container on-demand via Cerberus
-            if self.cerberus_client is not None:
-                try:
-                    await self.cerberus_client.start_container(project_name)
-                except Exception as e:
-                    logger.error(f"Failed to start container via Cerberus for project: {project_name}: {e}")
-                    await self.sio.emit(
-                        "folderError", "Failed to start project container", room=sid
-                    )
-                    await self.sio.disconnect(sid)
-                    return False
-            else:
-                logger.warning(
-                    "CerberusClient not configured — skipping container start"
+            # Start container on-demand
+            settings = self.app["settings"] if self.app and "settings" in self.app else None
+            try:
+                await container_lifecycle.start_container(project_name, settings)
+            except ContainerLifecycleError as e:
+                logger.error(f"Failed to start container for project '{project_name}': {e}")
+                await self.sio.emit(
+                    "folderError", "Failed to start project container", room=sid
                 )
+                await self.sio.disconnect(sid)
+                return False
+            except Exception as e:
+                logger.error(f"Unexpected error starting container for project '{project_name}': {e}")
+                await self.sio.emit(
+                    "folderError", "Failed to start project container", room=sid
+                )
+                await self.sio.disconnect(sid)
+                return False
 
             logger.info(f"Client connected: {sid} -> {project_name}")
             return True
