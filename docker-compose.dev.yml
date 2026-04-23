@@ -11,3 +11,9 @@ services:
   frontend:
     environment:
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=true
+      - NEXT_MODE=development
+      - NODE_ENV=development
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - /app/node_modules
