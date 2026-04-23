@@ -50,6 +50,7 @@ jobs:
           script: |
             set -euo pipefail
             cd /home/ubuntu/BridgeIDE
+            git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/CSEN194Lab-F2025/BridgeIDE.git
             git fetch origin
             git reset --hard origin/main
             docker compose -f docker-compose.yml up -d --build
