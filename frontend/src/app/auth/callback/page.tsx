@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { setAccessToken, AUTH_TOKEN_SET_EVENT } from "@/lib/auth";
 
-export default function AuthCallbackPage() {
+function AuthCallback() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
@@ -35,5 +35,19 @@ export default function AuthCallbackPage() {
     <div className="min-h-screen flex flex-col items-center justify-center bg-muted p-6">
       <div className="animate-pulse text-muted-foreground">Signing you in…</div>
     </div>
+  );
+}
+
+export default function AuthCallbackPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex flex-col items-center justify-center bg-muted p-6">
+          <div className="animate-pulse text-muted-foreground">Signing you in…</div>
+        </div>
+      }
+    >
+      <AuthCallback />
+    </Suspense>
   );
 }

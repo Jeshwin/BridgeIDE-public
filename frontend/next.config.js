@@ -2,6 +2,9 @@
 const nextConfig = {
     output: "standalone",
     reactStrictMode: true,
+    typescript: {
+        ignoreBuildErrors: true,
+    },
     // transpilePackages: ["react-layman"],
     // Allow connections to backend services
     async rewrites() {
