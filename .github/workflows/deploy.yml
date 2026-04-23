@@ -1,0 +1,49 @@
+name: Test and Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Run Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir \
+            -r doorman/requirements.txt \
+            -r foundry/requirements.txt \
+            -r racketeer/requirements.txt \
+            pytest
+
+      - name: Run tests
+        run: python -m pytest tests/ -v
+
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: SSH and deploy
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /home/ubuntu/BridgeIDE
+            git fetch origin
+            git reset --hard origin/main
+            docker compose -f docker-compose.yml up -d --build
+            docker compose -f docker-compose.yml ps
