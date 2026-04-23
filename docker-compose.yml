@@ -182,16 +182,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NODE_ENV=${NODE_ENV:-development}
+      - NODE_ENV=${NODE_ENV:-production}
       - NEXT_PUBLIC_RACKETEER_URL=${NEXT_PUBLIC_RACKETEER_URL:-http://localhost:3333}
       - NEXT_PUBLIC_DOORMAN_URL=${NEXT_PUBLIC_DOORMAN_URL:-http://localhost:3334}
       - NEXT_PUBLIC_FOUNDRY_URL=${NEXT_PUBLIC_FOUNDRY_URL:-http://localhost:3335}
       - NEXT_TELEMETRY_DISABLED=1
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=false
-    volumes:
-      - ./frontend/src:/app/src
-      - ./frontend/public:/app/public
-      - /app/node_modules
     depends_on:
       - racketeer
       - doorman
