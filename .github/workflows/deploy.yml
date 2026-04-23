@@ -32,8 +32,15 @@ jobs:
     name: Deploy to EC2
     runs-on: ubuntu-latest
     needs: test
+    environment: production
 
     steps:
+      - name: Check secrets are set
+        run: |
+          [ -n "${{ secrets.EC2_HOST }}" ] && echo "EC2_HOST is set" || echo "EC2_HOST is EMPTY"
+          [ -n "${{ secrets.EC2_USER }}" ] && echo "EC2_USER is set" || echo "EC2_USER is EMPTY"
+          [ -n "${{ secrets.EC2_SSH_KEY }}" ] && echo "EC2_SSH_KEY is set" || echo "EC2_SSH_KEY is EMPTY"
+
       - name: SSH and deploy
         uses: appleboy/ssh-action@v1
         with:
