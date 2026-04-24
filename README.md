@@ -8,40 +8,82 @@ BridgeIDE is a microservices-based platform that provides isolated development e
 
 ### Architecture
 
-```
-                         ┌─────────────────────────────────────────────────────┐
-                         │                    Frontend                          │
-                         │              (Next.js, Port 3000)                    │
-                         └─────────────────────────────────────────────────────┘
-                                                 │
-         ┌───────────────────────────────────────┼───────────────────────────────────────┐
-         │                                       │                                       │
-         ▼                                       ▼                                       ▼
-┌─────────────────┐                   ┌─────────────────┐                   ┌─────────────────┐
-│     Doorman     │                   │     Foundry     │                   │    Racketeer    │
-│  (Auth Service) │◀─────────────────▶│ (Project Mgmt)  │◀─────────────────▶│(Container Mgmt) │
-│   Port 3334     │                   │   Port 3335     │                   │   Port 3333     │
-└────────┬────────┘                   └────────┬────────┘                   └────────┬────────┘
-         │                                     │                                     │
-         ▼                                     ▼                                     ▼
-┌─────────────────┐                   ┌─────────────────┐                   ┌─────────────────┐
-│    Users DB     │                   │   Projects DB   │                   │  Docker Engine  │
-│  (PostgreSQL)   │                   │  (PostgreSQL)   │                   │                 │
-│   Port 5432     │                   │   Port 5433     │                   │ [Example]       │
-└─────────────────┘                   └─────────────────┘                   │ [TheRoost]      │
-                                                                            └─────────────────┘
+```mermaid
+graph TB
+    subgraph Clients["Clients"]
+        Browser1["Browser — User A"]
+        Browser2["Browser — User B"]
+    end
+
+    subgraph Proxy["Reverse Proxy"]
+        Nginx["nginx"]
+    end
+
+    subgraph FE["Frontend"]
+        NextJS["Next.js"]
+        Dashboard["Dashboard"]
+        IDE["IDE"]
+    end
+
+    subgraph BackendServices["Backend Services"]
+        Doorman["Doorman — Auth Service"]
+        Foundry["Foundry — Project & Environment Manager"]
+        Racketeer["Racketeer — Container Service"]
+    end
+
+    subgraph DataLayer["Data Layer"]
+        Postgres[("PostgreSQL Database")]
+        Redis[("Redis Cache")]
+    end
+
+    subgraph ContainerLayer["Container Layer"]
+        DockerSocket["Docker Engine"]
+        ProjectContainers["Shared Project Container"]
+    end
+
+    subgraph External["External"]
+        Canvas["Canvas LMS"]
+    end
+
+    Browser1 -->|HTTPS| Nginx
+    Browser2 -->|HTTPS| Nginx
+
+    Nginx --> NextJS
+    Nginx -->|REST| Doorman
+    Nginx -->|REST| Foundry
+    Nginx -->|WebSocket| Racketeer
+
+    NextJS --- Dashboard
+    NextJS --- IDE
+
+    Dashboard -->|auth| Doorman
+    Dashboard -->|projects| Foundry
+    IDE -->|"Socket.IO (live share)"| Racketeer
+
+    Doorman -->|OAuth2| Canvas
+    Doorman --> Postgres
+
+    Foundry --> Postgres
+    Foundry -->|build images| DockerSocket
+
+    Racketeer -->|project info| Foundry
+    Racketeer --> Postgres
+    Racketeer -->|idle TTL| Redis
+    Racketeer -->|exec / PTY| DockerSocket
+
+    DockerSocket --> ProjectContainers
 ```
 
 ### Services
 
-| Service         | Port | Description                                |
-| --------------- | ---- | ------------------------------------------ |
-| **Frontend**    | 3000 | Next.js web application                    |
-| **Doorman**     | 3334 | User authentication and authorization      |
-| **Foundry**     | 3335 | Project creation and management            |
-| **Racketeer**   | 3333 | Container management and WebSocket routing |
-| **Users DB**    | 5432 | PostgreSQL database for user data          |
-| **Projects DB** | 5433 | PostgreSQL database for project metadata   |
+| Service        | Port | Description                                           |
+| -------------- | ---- | ----------------------------------------------------- |
+| **Frontend**   | 3000 | Next.js web application (CodeMirror IDE + dashboard)  |
+| **Doorman**    | 3334 | User authentication, Canvas OAuth2, JWT management    |
+| **Foundry**    | 3335 | Project & environment management, Docker image builds |
+| **Racketeer**  | 3333 | Container orchestration, file ops, terminal (PTY)     |
+| **PostgreSQL** | 5432 | Shared database — users, projects, environments       |
+| **Redis**      | 6379 | Container state, idle timeout TTL, collab state       |
 
 ## Features
 

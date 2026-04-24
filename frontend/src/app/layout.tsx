@@ -12,7 +12,7 @@ const jetbrains_mono = JetBrains_Mono({
 });
 
 export const metadata = {
-    title: "CodeNest",
+    title: "BridgeIDE",
     description: "A fully-featured, web-based coding environment",
 };
 

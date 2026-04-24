@@ -26,6 +26,11 @@ ENV NEXT_MODE=production
 # Copy node_modules and package.json so npm run dev works in development mode
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+# Required by the dev server to resolve @/* path aliases, load Next.js config, and compile CSS
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder /app/next.config.js ./next.config.js
+COPY --from=builder /app/postcss.config.js ./postcss.config.js
+COPY --from=builder /app/tailwind.config.js ./tailwind.config.js
 
 # Copy standalone production output
 COPY --from=builder /app/.next/standalone ./
