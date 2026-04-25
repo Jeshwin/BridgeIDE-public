@@ -18,19 +18,27 @@ def _next_link(link_header: str | None) -> str | None:
 
 
 class CanvasOAuth2:
-    def __init__(self, base_url: str, client_id: str, client_secret: str, redirect_uri: str):
+    def __init__(
+        self, base_url: str, client_id: str, client_secret: str, redirect_uri: str
+    ):
         self.base_url = base_url.rstrip("/")
         self.client_id = client_id
         self.client_secret = client_secret
         self.redirect_uri = redirect_uri
 
     def get_authorization_url(self, scope: str | None = None) -> str:
-        params = {"client_id": self.client_id, "response_type": "code", "redirect_uri": self.redirect_uri}
+        params = {
+            "client_id": self.client_id,
+            "response_type": "code",
+            "redirect_uri": self.redirect_uri,
+        }
         if scope:
             params["scope"] = scope
         return f"{self.base_url}{_AUTH}?{urlencode(params)}"
 
-    async def exchange_code_for_token(self, code: str, replace_tokens: bool = True) -> dict:
+    async def exchange_code_for_token(
+        self, code: str, replace_tokens: bool = True
+    ) -> dict:
         data = {
             "grant_type": "authorization_code",
             "client_id": self.client_id,
@@ -42,7 +50,9 @@ class CanvasOAuth2:
             data["replace_tokens"] = "1"
         async with httpx.AsyncClient() as client:
             r = await client.post(
-                f"{self.base_url}{_TOKEN}", data=data, headers={"Accept": "application/json"}
+                f"{self.base_url}{_TOKEN}",
+                data=data,
+                headers={"Accept": "application/json"},
             )
             r.raise_for_status()
             return r.json()
@@ -73,7 +83,11 @@ class CanvasAPI:
         url = f"{self._url}{endpoint}"
         while url:
             async with httpx.AsyncClient() as client:
-                r = await client.get(url, headers=self._headers, params=params if not out else None)
+                r = await client.get(
+                    url,
+                    headers=self._headers,
+                    params=params if not out else None,  # type: ignore
+                )
                 r.raise_for_status()
                 data = r.json()
                 out.extend(data) if isinstance(data, list) else out.append(data)
@@ -82,7 +96,9 @@ class CanvasAPI:
 
     async def get_current_user(self) -> dict:
         async with httpx.AsyncClient() as client:
-            r = await client.get(f"{self._url}/api/v1/users/self", headers=self._headers)
+            r = await client.get(
+                f"{self._url}/api/v1/users/self", headers=self._headers
+            )
             r.raise_for_status()
             return r.json()
 
@@ -91,25 +107,33 @@ class CanvasAPI:
 
     async def get_course(self, course_id: int) -> dict:
         async with httpx.AsyncClient() as client:
-            r = await client.get(f"{self._url}/api/v1/courses/{course_id}", headers=self._headers)
+            r = await client.get(
+                f"{self._url}/api/v1/courses/{course_id}", headers=self._headers
+            )
             r.raise_for_status()
             return r.json()
 
     async def get_course_assignments(self, course_id: int) -> list:
         return await self._paginate(f"/api/v1/courses/{course_id}/assignments")
 
-    async def get_course_enrollments(self, course_id: int, include_group_ids: bool = False) -> list:
+    async def get_course_enrollments(
+        self, course_id: int, include_group_ids: bool = False
+    ) -> list:
         params = {"include[]": ["group_ids", "avatar_url"]} if include_group_ids else {}
-        return await self._paginate(f"/api/v1/courses/{course_id}/enrollments", **params)
+        return await self._paginate(
+            f"/api/v1/courses/{course_id}/enrollments", **params
+        )
 
     async def get_course_users(self, course_id: int) -> list:
         return await self._paginate(f"/api/v1/courses/{course_id}/users")
 
     async def get_group_category_groups(self, group_category_id: int) -> list:
-        return await self._paginate(f"/api/v1/group_categories/{group_category_id}/groups")
+        return await self._paginate(
+            f"/api/v1/group_categories/{group_category_id}/groups"
+        )
 
     async def get_current_user_groups(self) -> list:
         return await self._paginate("/api/v1/users/self/groups")
 
-    async def get_group_users(self, group_id: int) -> list:
-        return await self._paginate(f"/api/v1/groups/{group_id}/users")
+    async def get_group_memberships(self, group_id: int) -> list:
+        return await self._paginate(f"/api/v1/groups/{group_id}/memberships")

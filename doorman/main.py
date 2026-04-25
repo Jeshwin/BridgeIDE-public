@@ -18,10 +18,6 @@ from db import (
     get_user_refresh_token,
 )
 
-from dotenv import load_dotenv
-
-load_dotenv()
-
 
 def _oauth() -> CanvasOAuth2:
     return CanvasOAuth2(
@@ -235,15 +231,99 @@ def _group_ids(e: dict) -> list[int]:
     return [int(x) for x in gids if x is not None]
 
 
+def _enrollment_canvas_user_id(e: dict) -> str | None:
+    """Canvas enrollment may expose user_id at top level or under user."""
+    uid = e.get("user_id")
+    if uid is None and isinstance(e.get("user"), dict):
+        uid = e["user"].get("id")
+    if uid is None:
+        return None
+    return str(uid)
+
+
+def _assignment_row_id(assignment: dict) -> int | None:
+    raw = assignment.get("id")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _membership_canvas_user_id(m: dict) -> int | None:
+    """Canvas GroupMembership may use user_id or nested user.id."""
+    uid = m.get("user_id")
+    if uid is None and isinstance(m.get("user"), dict):
+        uid = m["user"].get("id")
+    if uid is None:
+        return None
+    try:
+        return int(uid)
+    except (TypeError, ValueError):
+        return None
+
+
+async def _canvas_user_in_group(
+    api: CanvasAPI, group_id: int, canvas_user_id: int
+) -> bool:
+    """True if this Canvas user is in the group (self groups list, then full membership scan)."""
+    cid = int(canvas_user_id)
+
+    try:
+        for g in await api.get_current_user_groups():
+            if int(g.get("id") or 0) == int(group_id):
+                return True
+    except Exception:
+        pass
+
+    try:
+        for m in await api.get_group_memberships(group_id):
+            if _membership_canvas_user_id(m) != cid:
+                continue
+            ws = (m.get("workflow_state") or "").lower()
+            if ws in ("deleted", "rejected"):
+                continue
+            return True
+    except Exception:
+        pass
+
+    return False
+
+
+async def _resolve_group_canvas_id_for_assignment(
+    api: CanvasAPI,
+    assignment: dict,
+    my_gids: set[int],
+) -> int | None:
+    """Resolve Canvas group id for this assignment (category match, else any enrolled group)."""
+    gcid = assignment.get("group_category_id")
+    group_canvas_id = None
+    if gcid:
+        try:
+            for g in await api.get_group_category_groups(int(gcid)):
+                gid = int(g["id"]) if g.get("id") is not None else None
+                if gid and gid in my_gids:
+                    group_canvas_id = gid
+                    break
+        except Exception:
+            pass
+        if group_canvas_id is None and my_gids:
+            group_canvas_id = min(my_gids)
+    elif my_gids:
+        group_canvas_id = min(my_gids)
+    return group_canvas_id
+
+
 async def api_courses(request: web.Request) -> web.Response:
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
     if not canvas_id:
         # Dev users (no Canvas account) get a single stub course
         role = "Teacher" if user.get("is_teacher") else "Student"
-        return web.json_response([
-            {"id": 1, "name": "Dev Course", "course_code": "DEV101", "role": role}
-        ])
+        return web.json_response(
+            [{"id": 1, "name": "Dev Course", "course_code": "DEV101", "role": role}]
+        )
     api = await _canvas_api_for_user(UUID(user["id"]))
     try:
         courses = await api.get_user_courses()
@@ -284,12 +364,22 @@ async def api_course_detail(request: web.Request) -> web.Response:
             {
                 "course": {
                     "id": course_id,
-                    "name": "Dev Course" if course_id == 1 else f"Dev Course {course_id}",
+                    "name": "Dev Course"
+                    if course_id == 1
+                    else f"Dev Course {course_id}",
                     "course_code": "DEV101" if course_id == 1 else f"DEV{course_id}",
                 },
                 "assignments": [
-                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
-                ] if course_id == 1 else [],
+                    {
+                        "id": 1,
+                        "name": "Dev Assignment",
+                        "due_at": "—",
+                        "group_name": "—",
+                        "group_canvas_id": None,
+                    }
+                ]
+                if course_id == 1
+                else [],
                 "is_teacher": bool(user.get("is_teacher", False)),
             }
         )
@@ -306,9 +396,11 @@ async def api_course_detail(request: web.Request) -> web.Response:
         raise web.HTTPServiceUnavailable(text=str(e))
 
     my_gids: set[int] = set()
+    cid_str = str(canvas_id)
     for e in enrollments:
-        if str(e.get("user_id")) == str(canvas_id):
-            my_gids.update(_group_ids(e))
+        if _enrollment_canvas_user_id(e) != cid_str:
+            continue
+        my_gids.update(_group_ids(e))
     my_group_names: dict[int, str] = {}
     try:
         for g in await api.get_current_user_groups():
@@ -330,27 +422,12 @@ async def api_course_detail(request: web.Request) -> web.Response:
     rows = []
     for a in assignments:
         due_at = _format_due(a.get("due_at"))
-        gcid = a.get("group_category_id")
+        group_canvas_id = await _resolve_group_canvas_id_for_assignment(api, a, my_gids)
         group_name = "—"
-        group_canvas_id = None
-        if gcid:
-            try:
-                for g in await api.get_group_category_groups(gcid):
-                    gid = int(g["id"]) if g.get("id") is not None else None
-                    if gid and gid in my_gids:
-                        group_name = (
-                            g.get("name") or my_group_names.get(gid) or f"Group {gid}"
-                        )
-                        group_canvas_id = gid
-                        break
-            except Exception:
-                pass
-            if group_name == "—" and my_gids and my_group_names:
-                for gid in my_gids:
-                    if gid in my_group_names:
-                        group_name = my_group_names[gid]
-                        group_canvas_id = gid
-                        break
+        if group_canvas_id is not None:
+            group_name = (
+                my_group_names.get(group_canvas_id) or f"Group {group_canvas_id}"
+            )
         rows.append(
             {
                 "id": a.get("id"),
@@ -373,6 +450,72 @@ async def api_course_detail(request: web.Request) -> web.Response:
     )
 
 
+async def api_assignment_group_access(request: web.Request) -> web.Response:
+    """GET /api/courses/{course_id}/assignments/{assignment_id}/group-access?group_canvas_id=N
+
+    Returns whether the caller may use a shared group project for this assignment.
+    Used by Foundry before provisioning a group workspace. Dev users (no Canvas)
+    are allowed so local multi-user testing still works.
+    """
+    _, user = await _require_user(request)
+    canvas_id = user.get("canvas_id")
+    try:
+        course_id = int(request.match_info["course_id"])
+        assignment_id = int(request.match_info["assignment_id"])
+    except (KeyError, ValueError):
+        raise web.HTTPBadRequest(text="Invalid course or assignment id")
+    raw_gid = request.rel_url.query.get("group_canvas_id", "").strip()
+    if not raw_gid:
+        raise web.HTTPBadRequest(text="group_canvas_id is required")
+    try:
+        want_gid = int(raw_gid)
+    except ValueError:
+        raise web.HTTPBadRequest(text="Invalid group_canvas_id")
+
+    if not canvas_id:
+        return web.json_response({"allowed": True})
+
+    api = await _canvas_api_for_user(UUID(user["id"]))
+    try:
+        assignments = await api.get_course_assignments(course_id)
+        enrollments = await api.get_course_enrollments(
+            course_id, include_group_ids=True
+        )
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+
+    my_gids: set[int] = set()
+    cid_str = str(canvas_id)
+    for e in enrollments:
+        if _enrollment_canvas_user_id(e) != cid_str:
+            continue
+        my_gids.update(_group_ids(e))
+    my_group_names: dict[int, str] = {}
+    try:
+        for g in await api.get_current_user_groups():
+            if int(g.get("course_id") or 0) == course_id:
+                gid = int(g["id"])
+                my_gids.add(gid)
+                my_group_names[gid] = g.get("name") or f"Group {gid}"
+    except Exception:
+        pass
+
+    a = next(
+        (x for x in assignments if _assignment_row_id(x) == assignment_id),
+        None,
+    )
+    if not a:
+        return web.json_response({"allowed": False, "reason": "assignment_not_found"})
+
+    if want_gid in my_gids:
+        return web.json_response({"allowed": True})
+
+    if await _canvas_user_in_group(api, want_gid, int(canvas_id)):
+        return web.json_response({"allowed": True})
+
+    return web.json_response({"allowed": False, "reason": "not_group_member"})
+
+
 def create_app() -> web.Application:
     app = web.Application()
     origins = [s.strip() for s in settings.doorman_cors_origins.split(",") if s.strip()]
@@ -388,6 +531,10 @@ def create_app() -> web.Application:
     app.router.add_get("/me", me)
     app.router.add_get("/api/courses", api_courses)
     app.router.add_get("/api/courses/{course_id}", api_course_detail)
+    app.router.add_get(
+        "/api/courses/{course_id}/assignments/{assignment_id}/group-access",
+        api_assignment_group_access,
+    )
     return app
 
 
