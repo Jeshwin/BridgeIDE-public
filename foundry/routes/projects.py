@@ -7,6 +7,7 @@ from aiohttp import web
 
 from db.db import (
     get_assignment_environment,
+    get_environment_by_project_slug,
     get_project_for_group,
     get_project_for_user,
     create_project,
@@ -142,3 +143,18 @@ async def get_or_create_project(request: web.Request) -> web.Response:
     })
 
     return web.json_response(project, status=201)
+
+
+async def get_project_environment(request: web.Request) -> web.Response:
+    """GET /api/projects/{slug}/environment
+
+    Returns the environment linked to the given project slug.
+    Used by the IDE to determine locked paths and test script availability.
+    """
+    _require_user(request)
+    slug = request.match_info["slug"]
+    pool = request.app["db"]
+    env = await get_environment_by_project_slug(pool, slug)
+    if env is None:
+        raise web.HTTPNotFound(text="Environment not found for project")
+    return web.json_response(env)

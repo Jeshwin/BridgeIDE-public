@@ -1,6 +1,6 @@
 "use client";
 
-import {useContext, useEffect, useState} from "react";
+import {useContext, useEffect, useMemo, useState} from "react";
 import {io, Socket} from "socket.io-client";
 import CloudShell from "@/components/codespace/cloudshell/cloudShell";
 import CodeEditor from "@/components/codespace/codemirror/codeEditor";
@@ -16,8 +16,8 @@ import {
 } from "react-layman";
 import {File, Home, Loader2, Terminal, Worm} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
-import {getAccessToken} from "@/lib/auth";
-import {getOrCreateProject} from "@/lib/foundry";
+import {decodeJwtPayload, getAccessToken} from "@/lib/auth";
+import {FileEntry, Scripts, getOrCreateProject, getProjectEnvironment} from "@/lib/foundry";
 import WelcomeTab from "@/components/codespace/welcomeTab";
 import NewPaneTab from "@/components/codespace/newPaneTab";
 import {ProjectStructureProvider} from "@/components/codespace/directorytree/projectStructureProvider";
@@ -98,6 +98,39 @@ const defaultLayout = (): LaymanLayout => ({
     ],
 });
 
+function buildLockedPaths(entries: FileEntry[], prefix = ""): Set<string> {
+    const paths = new Set<string>();
+    for (const entry of entries) {
+        const fullPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.locked) {
+            paths.add(fullPath);
+            // Also add all descendants for locked directories
+            if (entry.type === "folder" && entry.children) {
+                for (const child of collectDescendants(entry.children, fullPath)) {
+                    paths.add(child);
+                }
+            }
+        } else if (entry.type === "folder" && entry.children) {
+            for (const p of buildLockedPaths(entry.children, fullPath)) {
+                paths.add(p);
+            }
+        }
+    }
+    return paths;
+}
+
+function collectDescendants(entries: FileEntry[], prefix: string): string[] {
+    const result: string[] = [];
+    for (const entry of entries) {
+        const fullPath = `${prefix}/${entry.name}`;
+        result.push(fullPath);
+        if (entry.type === "folder" && entry.children) {
+            result.push(...collectDescendants(entry.children, fullPath));
+        }
+    }
+    return result;
+}
+
 export default function CodespacePage() {
     const searchParams = useSearchParams();
 
@@ -117,6 +150,26 @@ export default function CodespacePage() {
     const [socket, setSocket] = useState<Socket>();
     const [showExplorer, setShowExplorer] = useState<boolean>(true);
     const [initialLayout, setInitialLayout] = useState<LaymanLayout>();
+
+    const [envScripts, setEnvScripts] = useState<Scripts>(null);
+    const [envFileStructure, setEnvFileStructure] = useState<FileEntry[]>([]);
+
+    const isInstructor = useMemo(() => {
+        const token = getAccessToken();
+        if (!token) return false;
+        const payload = decodeJwtPayload(token);
+        return !!payload?.is_teacher;
+    }, []);
+
+    const hasTestScript = useMemo(
+        () => !!(envScripts?.entrypoint),
+        [envScripts]
+    );
+
+    const lockedPaths = useMemo(
+        () => buildLockedPaths(envFileStructure),
+        [envFileStructure]
+    );
 
     // Provision project from course/assignment params
     useEffect(() => {
@@ -164,6 +217,16 @@ export default function CodespacePage() {
         return () => {
             newSocket.disconnect();
         };
+    }, [projectName]);
+
+    // Fetch environment metadata for locked paths and test script info
+    useEffect(() => {
+        if (!projectName) return;
+        getProjectEnvironment(projectName).then((env) => {
+            if (!env) return;
+            setEnvScripts(env.scripts);
+            setEnvFileStructure(env.file_structure ?? []);
+        });
     }, [projectName]);
 
     // Load saved layout from localStorage, falling back to default
@@ -239,7 +302,13 @@ export default function CodespacePage() {
     );
 
     return (
-        <ProjectProvider projectName={projectName} socket={socket}>
+        <ProjectProvider
+            projectName={projectName}
+            socket={socket}
+            isInstructor={isInstructor}
+            hasTestScript={hasTestScript}
+            lockedPaths={lockedPaths}
+        >
             <ProjectStructureProvider>
                 <Navbar
                     showExplorer={showExplorer}

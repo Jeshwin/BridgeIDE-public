@@ -44,9 +44,9 @@ async def post_environment(request: web.Request) -> web.Response:
 
     Accepts multipart/form-data with parts:
       - spec (application/json): environment fields (name, language, language_version,
-        packages, file_structure metadata, scripts metadata, course_id, assignment_id)
+        packages, file_structure metadata, scripts metadata)
       - workspace_files (optional, multiple): starter files copied into /workspace
-      - run_files, build_files, test_files (optional, multiple): script files
+      - test_files (optional, multiple): test script files copied into /bridge/test/
     """
     user_id = _require_user(request)
 
@@ -54,7 +54,7 @@ async def post_environment(request: web.Request) -> web.Response:
     reader = await request.multipart()
     spec: dict | None = None
     workspace_files: list[tuple[str, bytes]] = []
-    phase_files: dict[str, list[tuple[str, bytes]]] = {"run": [], "build": [], "test": []}
+    test_files: list[tuple[str, bytes]] = []
 
     async for part in reader:  # type: ignore[union-attr]
         if part.name == "spec":
@@ -67,11 +67,10 @@ async def post_environment(request: web.Request) -> web.Response:
             content = await part.read()
             filename = part.filename or "unknown"
             workspace_files.append((filename, content))
-        elif part.name in ("run_files", "build_files", "test_files"):
-            phase = part.name.replace("_files", "")
+        elif part.name == "test_files":
             content = await part.read()
             filename = part.filename or "unknown"
-            phase_files[phase].append((filename, content))
+            test_files.append((filename, content))
 
     if spec is None:
         raise web.HTTPBadRequest(text="Missing 'spec' part")
@@ -112,11 +111,11 @@ async def post_environment(request: web.Request) -> web.Response:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
 
-    # Write script files to disk: /app/environments/{env_id}/bridge/{phase}/{relative_path}
-    bridge_base = env_base / "bridge"
-    for phase, files in phase_files.items():
-        for rel_path, content in files:
-            dest = bridge_base / phase / rel_path
+    # Write test script files to disk: /app/environments/{env_id}/bridge/test/{relative_path}
+    if test_files:
+        test_bridge = env_base / "bridge" / "test"
+        for rel_path, content in test_files:
+            dest = test_bridge / rel_path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
 

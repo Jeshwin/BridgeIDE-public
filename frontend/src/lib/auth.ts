@@ -28,3 +28,12 @@ export function removeAccessToken(): void {
 export function getCanvasLoginUrl(): string {
   return `${API.doorman}/auth/canvas`;
 }
+
+/** Decode JWT payload without verifying signature (client-side only). */
+export function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(atob(token.split(".")[1]));
+  } catch {
+    return null;
+  }
+}

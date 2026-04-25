@@ -13,21 +13,8 @@ export type FileEntry = {
     children?: FileEntry[];
 };
 
-export type ScriptEntry = {
-    entrypoint: string;
-};
-
-export type Scripts = {
-    build?: ScriptEntry | null;
-    run?: ScriptEntry | null;
-    test?: ScriptEntry | null;
-};
-
-export type ScriptFiles = {
-    run?: File[] | null;
-    build?: File[] | null;
-    test?: File[] | null;
-};
+// Single test script — handles build + run + evaluation internally.
+export type Scripts = {entrypoint: string} | null;
 
 export type Environment = {
     id: string;
@@ -68,6 +55,7 @@ export type CreateEnvironmentPayload = {
     packages: PackageEntry[];
     file_structure: FileEntry[];
     scripts: Scripts;
+    testFiles?: File[];
 };
 
 function authHeaders(): HeadersInit {
@@ -78,22 +66,14 @@ function authHeaders(): HeadersInit {
 
 export async function createEnvironment(
     payload: CreateEnvironmentPayload,
-    scriptFiles: ScriptFiles = {},
     workspaceFiles: File[] = []
 ): Promise<Environment> {
     const headers = authHeaders();
 
-    //! DEBUG
-    // console.log("[createEnvironment] payload:", JSON.stringify(payload, null, 2));
-    // console.log("[createEnvironment] scriptFiles:", JSON.stringify(
-    //   Object.fromEntries(
-    //     Object.entries(scriptFiles).map(([k, v]) => [k, v?.map(f => f.name) ?? null])
-    //   ), null, 2
-    // ));
-    // console.log("[createEnvironment] workspaceFiles:", workspaceFiles.map(f => f.name));
+    const {testFiles, ...spec} = payload;
 
     const fd = new FormData();
-    fd.append("spec", JSON.stringify(payload));
+    fd.append("spec", JSON.stringify(spec));
 
     for (const file of workspaceFiles) {
         const rel = file.webkitRelativePath
@@ -102,34 +82,12 @@ export async function createEnvironment(
         fd.append("workspace_files", file, rel);
     }
 
-    for (const file of scriptFiles.run ?? []) {
-        const rel = file.webkitRelativePath
-            ? file.webkitRelativePath.split("/").slice(1).join("/")
-            : file.name;
-        fd.append("run_files", file, rel);
-    }
-    for (const file of scriptFiles.build ?? []) {
-        const rel = file.webkitRelativePath
-            ? file.webkitRelativePath.split("/").slice(1).join("/")
-            : file.name;
-        fd.append("build_files", file, rel);
-    }
-    for (const file of scriptFiles.test ?? []) {
+    for (const file of testFiles ?? []) {
         const rel = file.webkitRelativePath
             ? file.webkitRelativePath.split("/").slice(1).join("/")
             : file.name;
         fd.append("test_files", file, rel);
     }
-
-    //! DEBUG
-    // console.log("[createEnvironment] FormData entries:");
-    // for (const [key, val] of fd.entries()) {
-    //   if (typeof val === "string") {
-    //     console.log(`  ${key}:`, JSON.parse(val));
-    //   } else {
-    //     console.log(`  ${key}: File(${(val as File).name}, ${(val as File).size}b)`);
-    //   }
-    // }
 
     const r = await fetch(`${API.foundry}/api/environments`, {
         method: "POST",
@@ -189,6 +147,17 @@ export async function setAssignmentEnvironment(
         throw new Error(
             r.status === 401 ? "Sign in again" : "Failed to set environment"
         );
+}
+
+export async function getProjectEnvironment(
+    slug: string
+): Promise<{scripts: Scripts; file_structure: FileEntry[]} | null> {
+    const r = await fetch(`${API.foundry}/api/projects/${slug}/environment`, {
+        headers: authHeaders(),
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) return null;
+    return r.json();
 }
 
 export async function getOrCreateProject(
