@@ -2,14 +2,20 @@
 
 import ProjectName from "./projectname";
 import Link from "next/link";
-import {FlaskConical, PanelLeftClose, PanelLeftOpen, Search, Terminal} from "lucide-react";
+import {
+    FlaskConical,
+    PanelLeftClose,
+    PanelLeftOpen,
+    Search,
+    Terminal,
+} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import ThemePicker from "@/components/themepicker";
 import Logo from "@/components/logo";
 import UserDropdown from "@/components/userDropdown";
 import SettingsDropdown from "@/components/codespace/navbar/settingsDropdown";
 import {Input} from "@/components/ui/input";
-import {Dispatch, SetStateAction, useContext, useState} from "react";
+import {Dispatch, SetStateAction, useContext, useEffect, useState} from "react";
 import {ProjectContext} from "@/components/codespace/projectContext";
 import {LaymanContext, TabData} from "react-layman";
 
@@ -25,18 +31,26 @@ export default function Navbar({
     const {layoutDispatch} = useContext(LaymanContext);
 
     const handleRunTest = () => {
-        socket?.emit("runScript", {}, (response: {success: boolean; terminalId?: string; error?: string}) => {
-            if (response?.success && response.terminalId) {
-                layoutDispatch({
-                    type: "addTabWithHeuristic",
-                    tab: new TabData("Test", {
-                        icon: <Terminal className="size-4" />,
-                        terminalId: response.terminalId,
-                    }),
-                    heuristic: "bottom",
-                });
+        socket?.emit(
+            "runScript",
+            {},
+            (response: {
+                success: boolean;
+                terminalId?: string;
+                error?: string;
+            }) => {
+                if (response?.success && response.terminalId) {
+                    layoutDispatch({
+                        type: "addTabWithHeuristic",
+                        tab: new TabData("Test", {
+                            icon: <Terminal className="size-4" />,
+                            terminalId: response.terminalId,
+                        }),
+                        heuristic: "topright",
+                    });
+                }
             }
-        });
+        );
     };
 
     return (

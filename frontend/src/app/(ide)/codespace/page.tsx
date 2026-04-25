@@ -16,8 +16,14 @@ import {
 } from "react-layman";
 import {File, Home, Loader2, Terminal, Worm} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
-import {decodeJwtPayload, getAccessToken} from "@/lib/auth";
-import {FileEntry, Scripts, getOrCreateProject, getProjectEnvironment} from "@/lib/foundry";
+import {getAccessToken} from "@/lib/auth";
+import {
+    FileEntry,
+    Scripts,
+    getOrCreateProject,
+    getProjectEnvironment,
+} from "@/lib/foundry";
+import {fetchCourseDetail, fetchMe} from "@/lib/doorman";
 import WelcomeTab from "@/components/codespace/welcomeTab";
 import NewPaneTab from "@/components/codespace/newPaneTab";
 import {ProjectStructureProvider} from "@/components/codespace/directorytree/projectStructureProvider";
@@ -106,7 +112,10 @@ function buildLockedPaths(entries: FileEntry[], prefix = ""): Set<string> {
             paths.add(fullPath);
             // Also add all descendants for locked directories
             if (entry.type === "folder" && entry.children) {
-                for (const child of collectDescendants(entry.children, fullPath)) {
+                for (const child of collectDescendants(
+                    entry.children,
+                    fullPath
+                )) {
                     paths.add(child);
                 }
             }
@@ -154,17 +163,24 @@ export default function CodespacePage() {
     const [envScripts, setEnvScripts] = useState<Scripts>(null);
     const [envFileStructure, setEnvFileStructure] = useState<FileEntry[]>([]);
 
-    const isInstructor = useMemo(() => {
-        const token = getAccessToken();
-        if (!token) return false;
-        const payload = decodeJwtPayload(token);
-        return !!payload?.is_teacher;
-    }, []);
+    const [isInstructor, setIsInstructor] = useState(false);
 
-    const hasTestScript = useMemo(
-        () => !!(envScripts?.entrypoint),
-        [envScripts]
-    );
+    useEffect(() => {
+        if (courseParam) {
+            const courseId = parseInt(courseParam, 10);
+            if (!isNaN(courseId)) {
+                fetchCourseDetail(courseId)
+                    .then((detail) => setIsInstructor(detail.is_teacher))
+                    .catch(() => setIsInstructor(false));
+            }
+        } else {
+            fetchMe()
+                .then((user) => setIsInstructor(user.is_teacher))
+                .catch(() => setIsInstructor(false));
+        }
+    }, [courseParam]);
+
+    const hasTestScript = useMemo(() => !!envScripts?.entrypoint, [envScripts]);
 
     const lockedPaths = useMemo(
         () => buildLockedPaths(envFileStructure),

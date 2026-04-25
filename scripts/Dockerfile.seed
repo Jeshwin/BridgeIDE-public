@@ -1,0 +1,5 @@
+FROM python:3.11-slim
+WORKDIR /app
+RUN pip install --no-cache-dir requests PyJWT
+COPY seed_environments.py .
+CMD ["python", "seed_environments.py"]

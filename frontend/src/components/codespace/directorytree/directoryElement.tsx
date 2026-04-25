@@ -1,9 +1,10 @@
 import {useContext, useEffect, useState} from "react";
 import ProjectStructureContext from "./projectStructureProvider";
+import {ProjectContext} from "@/components/codespace/projectContext";
 import NewElement from "./newElement";
 import RenderElements from "./renderElements";
 
-import {EllipsisVertical, Folder, FolderOpen} from "lucide-react";
+import {EllipsisVertical, Folder, FolderOpen, Lock} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {
     ContextMenu,
@@ -42,6 +43,7 @@ export default function DirectoryElement({item, parent, level}) {
         elementCreationState,
         setIsGlobalDragging,
     } = useContext(ProjectStructureContext);
+    const {lockedPaths} = useContext(ProjectContext);
     const [showDots, setShowDots] = useState(false);
     const [showRename, setShowRename] = useState(false);
     const [newName, setNewName] = useState("");
@@ -50,6 +52,7 @@ export default function DirectoryElement({item, parent, level}) {
         ? `var(--${item.name[0].toUpperCase()})`
         : "#9D9D9D";
     const folderPath = `${parent}${parent ? "/" : ""}${item.name}`;
+    const isLocked = lockedPaths.has(folderPath);
 
     const [{isDragging}, drag] = useDrag({
         type: TabType,
@@ -230,6 +233,9 @@ export default function DirectoryElement({item, parent, level}) {
                                     }}
                                     className="size-4 mr-1"
                                 />
+                            )}
+                            {isLocked && (
+                                <Lock className="size-3 mr-1 text-yellow-500 shrink-0" />
                             )}
                             <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                                 {item.name}

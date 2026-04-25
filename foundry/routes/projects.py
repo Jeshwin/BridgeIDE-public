@@ -23,8 +23,8 @@ def _bearer_token(request: web.Request) -> str | None:
     return None
 
 
-def _require_user(request: web.Request) -> tuple[str, str]:
-    """Decode JWT, return (user_id, bearer_token). Raises HTTPUnauthorized on failure."""
+def _require_user(request: web.Request) -> tuple[str, str, bool]:
+    """Decode JWT, return (user_id, bearer_token, is_teacher). Raises HTTPUnauthorized on failure."""
     token = _bearer_token(request)
     if not token:
         raise web.HTTPUnauthorized(text="Missing token")
@@ -42,7 +42,8 @@ def _require_user(request: web.Request) -> tuple[str, str]:
     user_id = payload.get("sub")
     if not user_id:
         raise web.HTTPUnauthorized(text="Invalid token payload")
-    return user_id, token
+    is_teacher = bool(payload.get("is_teacher", False))
+    return user_id, token, is_teacher
 
 
 async def _verify_group_membership_with_doorman(
@@ -106,7 +107,7 @@ async def get_or_create_project(request: web.Request) -> web.Response:
 
     Returns the project metadata including the slug used to connect via Socket.IO.
     """
-    user_id, token = _require_user(request)
+    user_id, token, is_teacher = _require_user(request)
 
     try:
         course_id = int(request.match_info["course_id"])
@@ -148,10 +149,11 @@ async def get_or_create_project(request: web.Request) -> web.Response:
         project = await get_project_for_group(
             pool, group_canvas_id, course_id, assignment_id
         )
-        if project is None:
+        if project is None and not is_teacher:
             # First user to create this group workspace — Canvas must confirm membership.
             # Additional members join the same DB row once it exists; skip strict re-check
             # (Canvas APIs are inconsistent across accounts).
+            # Instructors bypass the group membership check entirely.
             group_denied = await _verify_group_membership_with_doorman(
                 config, token, course_id, assignment_id, group_canvas_id
             )
@@ -222,7 +224,7 @@ async def get_project_environment(request: web.Request) -> web.Response:
     Returns the environment linked to the given project slug.
     Used by the IDE to determine locked paths and test script availability.
     """
-    _require_user(request)
+    _require_user(request)  # validates auth only
     slug = request.match_info["slug"]
     pool = request.app["db"]
     env = await get_environment_by_project_slug(pool, slug)

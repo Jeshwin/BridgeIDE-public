@@ -184,6 +184,45 @@ Add `user: str = "runner"` param to `create_terminal()`. Pass to `exec_interacti
 
 ---
 
+## Part 3.5: Instructor group project access (Foundry)
+
+Instructors should be able to join any student group's project container even though Canvas doesn't
+list them as a group member. The fix is a targeted bypass in `foundry/routes/projects.py`.
+
+### `foundry/routes/projects.py` — extend `_require_user`
+
+```python
+def _require_user(request: web.Request) -> tuple[str, str, bool]:
+    """Decode JWT, return (user_id, bearer_token, is_teacher). Raises HTTPUnauthorized on failure."""
+    ...
+    is_teacher = bool(payload.get("is_teacher", False))
+    return user_id, token, is_teacher
+```
+
+### `get_or_create_project` — bypass doorman for instructors
+
+```python
+user_id, token, is_teacher = _require_user(request)
+...
+if group_canvas_id is not None:
+    project = await get_project_for_group(pool, group_canvas_id, course_id, assignment_id)
+    if project is None:
+        if not is_teacher:
+            group_denied = await _verify_group_membership_with_doorman(
+                config, token, course_id, assignment_id, group_canvas_id
+            )
+            if group_denied is not None:
+                return web.json_response(group_denied, status=403)
+```
+
+Update `get_project_environment` to discard the new 3-tuple: `_require_user(request)`.
+
+**Verification:** Call the endpoint with an instructor JWT (`is_teacher: true`) for a group the
+instructor is not in. Should return 200/201. Repeat with a student JWT for a foreign group with no
+existing project — should return 403.
+
+---
+
 ## Part 3: Run/test socket events + Foundry environment endpoint
 
 ### New `runScript` socket event in `websocket_adapter.py`

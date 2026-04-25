@@ -141,6 +141,7 @@ sudo certbot renew --dry-run
 
 ```bash
 cd ~/BridgeIDE
+docker compose --profile seed up seeder
 bash deploy.sh
 ```
 
