@@ -254,26 +254,27 @@ function TreeEditor({tree, onChange}: TreeEditorProps) {
                     </Button>
                 </div>
             </div>
-            {selectedFolder !== null && (() => {
-                const node = getNode(tree, selectedFolder);
-                if (!node) {
-                    setSelectedFolder(null);
-                    return null;
-                }
-                return (
-                    <p className="text-xs text-muted-foreground">
-                        Adding into:{" "}
-                        <span className="font-mono">{node.name}</span>{" "}
-                        <button
-                            type="button"
-                            className="underline"
-                            onClick={() => setSelectedFolder(null)}
-                        >
-                            (switch to root)
-                        </button>
-                    </p>
-                );
-            })()}
+            {selectedFolder !== null &&
+                (() => {
+                    const node = getNode(tree, selectedFolder);
+                    if (!node) {
+                        setSelectedFolder(null);
+                        return null;
+                    }
+                    return (
+                        <p className="text-xs text-muted-foreground">
+                            Adding into:{" "}
+                            <span className="font-mono">{node.name}</span>{" "}
+                            <button
+                                type="button"
+                                className="underline"
+                                onClick={() => setSelectedFolder(null)}
+                            >
+                                (switch to root)
+                            </button>
+                        </p>
+                    );
+                })()}
             <div className="rounded-md border bg-muted/20 min-h-[120px] p-2 flex flex-col gap-0.5 overflow-y-auto max-h-64">
                 {tree.length === 0 && (
                     <p className="text-xs text-muted-foreground p-2">
@@ -739,7 +740,7 @@ export default function CreateEnvironmentButton({
                                                 value={l.value}
                                             >
                                                 <div className="flex items-center gap-2">
-                                                    <l.Icon className="size-4" />
+                                                    <l.Icon className="size-4 stroke-foreground fill-foreground" />
                                                     {l.label}
                                                 </div>
                                             </SelectItem>
@@ -874,7 +875,7 @@ export default function CreateEnvironmentButton({
                                             </span>
                                         </div>
                                         <Input
-                                            placeholder="entrypoint (e.g. run.sh)"
+                                            placeholder="Entrypoint (e.g. run.sh, main.py)"
                                             value={
                                                 form.scripts[key]?.entrypoint ??
                                                 ""
