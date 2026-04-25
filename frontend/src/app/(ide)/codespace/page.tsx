@@ -11,7 +11,7 @@ import {Layman, LaymanLayout, LaymanProvider, TabData} from "react-layman";
 import {BedDouble, File, Home, Loader2, Terminal} from "lucide-react";
 import FileExplorer from "@/components/codespace/directorytree/fileExplorer";
 import {getAccessToken} from "@/lib/auth";
-import {getOrCreateProject} from "@/lib/foundry";
+import {getOrCreateProject, getProjectBySlug} from "@/lib/foundry";
 import WelcomeTab from "@/components/codespace/welcomeTab";
 
 export default function CodespacePage() {
@@ -25,17 +25,35 @@ export default function CodespacePage() {
     // Fallback: direct ?project= param for backwards compat
     const directProjectName = searchParams.get("project");
 
-    const [projectName, setProjectName] = useState<string | null>(
-        directProjectName ?? null
-    );
+    const [projectName, setProjectName] = useState<string | null>(null);
     const [provisionError, setProvisionError] = useState<string | null>(null);
     const [provisioning, setProvisioning] = useState(
-        !directProjectName && !!(courseParam && assignmentParam)
+        !!directProjectName || !!(courseParam && assignmentParam)
     );
 
     const [socket, setSocket] = useState<Socket>();
     const [showExplorer, setShowExplorer] = useState<boolean>(true);
     const [initialLayout, setInitialLayout] = useState<LaymanLayout>();
+
+    // Resolve direct ?project=<slug> — authorize caller and ensure container is running
+    useEffect(() => {
+        if (!directProjectName) return;
+
+        setProvisioning(true);
+        setProvisionError(null);
+
+        getProjectBySlug(directProjectName)
+            .then((project) => {
+                setProjectName(project.slug);
+                setProvisioning(false);
+            })
+            .catch((err: unknown) => {
+                setProvisionError(
+                    err instanceof Error ? err.message : "Failed to open workspace"
+                );
+                setProvisioning(false);
+            });
+    }, [directProjectName]);
 
     // Provision project from course/assignment params
     useEffect(() => {

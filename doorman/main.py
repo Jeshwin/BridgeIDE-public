@@ -99,8 +99,8 @@ async def auth_canvas_callback(request: web.Request) -> web.Response:
         email=canvas_user.get("primary_email")
         or canvas_user.get("login_id")
         or canvas_user.get("email")
-        or "placeholder@email.com",
-        name=canvas_user.get("name") or "Arnav Gupta",
+        or f"canvas-{canvas_id}@placeholder.local",
+        name=canvas_user.get("name") or f"Canvas User {canvas_id}",
         avatar_url=canvas_user.get("avatar_url"),
         refresh_token=token_data.get("refresh_token"),
     )
@@ -280,6 +280,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
 
     # Dev users (no Canvas account) get a stub response using their is_teacher flag
     if not canvas_id:
+        dev_is_teacher = bool(user.get("is_teacher", False))
         return web.json_response(
             {
                 "course": {
@@ -290,7 +291,8 @@ async def api_course_detail(request: web.Request) -> web.Response:
                 "assignments": [
                     {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
                 ] if course_id == 1 else [],
-                "is_teacher": bool(user.get("is_teacher", False)),
+                "is_teacher": dev_is_teacher,
+                "is_staff": dev_is_teacher,
             }
         )
 
@@ -319,13 +321,12 @@ async def api_course_detail(request: web.Request) -> web.Response:
     except Exception:
         pass
 
-    is_teacher = (
-        _role_from_enrollments(
-            [e for e in enrollments if str(e.get("user_id")) == str(canvas_id)],
-            canvas_id,
-        )
-        == "Teacher"
+    role = _role_from_enrollments(
+        [e for e in enrollments if str(e.get("user_id")) == str(canvas_id)],
+        canvas_id,
     )
+    is_teacher = role == "Teacher"
+    is_staff = role in ("Teacher", "TA")
 
     rows = []
     for a in assignments:
@@ -369,8 +370,106 @@ async def api_course_detail(request: web.Request) -> web.Response:
             },
             "assignments": rows,
             "is_teacher": is_teacher,
+            "is_staff": is_staff,
         }
     )
+
+
+async def api_assignment_roster(request: web.Request) -> web.Response:
+    """List the course roster for an assignment, plus group membership when applicable.
+
+    Caller must be staff (Teacher or TA). Used by the instructor assignment view
+    to show every student's workspace status alongside students who have not yet
+    started.
+    """
+    _, user = await _require_user(request)
+    canvas_id = user.get("canvas_id")
+    try:
+        course_id = int(request.match_info["course_id"])
+        assignment_id = int(request.match_info["assignment_id"])
+    except (ValueError, KeyError):
+        raise web.HTTPBadRequest(text="Invalid course_id or assignment_id")
+
+    # Dev users (no Canvas) — return empty shape so the FE doesn't branch
+    if not canvas_id:
+        if not user.get("is_teacher", False):
+            raise web.HTTPForbidden(text="Staff only")
+        return web.json_response(
+            {"is_group_assignment": False, "students": [], "groups": []}
+        )
+
+    api = await _canvas_api_for_user(UUID(user["id"]))
+    try:
+        enrollments = await api.get_course_enrollments(course_id)
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+
+    role = _role_from_enrollments(
+        [e for e in enrollments if str(e.get("user_id")) == str(canvas_id)],
+        canvas_id,
+    )
+    if role not in ("Teacher", "TA"):
+        raise web.HTTPForbidden(text="Staff only")
+
+    try:
+        assignments = await api.get_course_assignments(course_id)
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+
+    assignment = next((a for a in assignments if a.get("id") == assignment_id), None)
+    if assignment is None:
+        raise web.HTTPNotFound(text="Assignment not found in course")
+
+    try:
+        users = await api.get_course_users(course_id)
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=str(e))
+
+    students = [
+        {
+            "canvas_id": int(u["id"]),
+            "name": u.get("name") or u.get("sortable_name") or f"User {u['id']}",
+            "email": u.get("email"),
+        }
+        for u in users
+        if u.get("id") is not None
+    ]
+
+    gcid = assignment.get("group_category_id")
+    is_group_assignment = gcid is not None
+    groups: list[dict] = []
+    if is_group_assignment:
+        try:
+            raw_groups = await api.get_group_category_groups(int(gcid))
+        except Exception as e:
+            raise web.HTTPServiceUnavailable(text=str(e))
+        for g in raw_groups:
+            gid = g.get("id")
+            if gid is None:
+                continue
+            try:
+                members_raw = await api.get_group_users(int(gid))
+            except Exception:
+                members_raw = []
+            members = [
+                {
+                    "canvas_id": int(m["id"]),
+                    "name": m.get("name") or m.get("sortable_name") or f"User {m['id']}",
+                }
+                for m in members_raw
+                if m.get("id") is not None
+            ]
+            groups.append({
+                "group_canvas_id": int(gid),
+                "name": g.get("name") or f"Group {gid}",
+                "members": members,
+            })
+
+    return web.json_response({
+        "is_group_assignment": is_group_assignment,
+        "students": students,
+        "groups": groups,
+    })
 
 
 def create_app() -> web.Application:
@@ -388,6 +487,10 @@ def create_app() -> web.Application:
     app.router.add_get("/me", me)
     app.router.add_get("/api/courses", api_courses)
     app.router.add_get("/api/courses/{course_id}", api_course_detail)
+    app.router.add_get(
+        "/api/courses/{course_id}/assignments/{assignment_id}/roster",
+        api_assignment_roster,
+    )
     return app
 
 

@@ -61,6 +61,14 @@ export type Project = {
   updated_at: string;
 };
 
+export type ProjectOwner = {
+  display_name: string | null;
+  email: string | null;
+  canvas_id: number | null;
+};
+
+export type ProjectListItem = Project & { owner: ProjectOwner | null };
+
 export type CreateEnvironmentPayload = {
   name: string;
   language: string;
@@ -174,5 +182,32 @@ export async function getOrCreateProject(
     throw new Error(body.error ?? "Environment is still building");
   }
   if (!r.ok) throw new Error(r.status === 401 ? "Sign in again" : "Failed to provision workspace");
+  return r.json();
+}
+
+export async function listProjectsForAssignment(
+  courseId: number,
+  assignmentId: number,
+): Promise<ProjectListItem[]> {
+  const r = await fetch(
+    `${API.foundry}/api/projects/course/${courseId}/assignment/${assignmentId}`,
+    { headers: authHeaders() },
+  );
+  if (r.status === 401) throw new Error("Sign in again");
+  if (r.status === 403) throw new Error("Staff only");
+  if (!r.ok) throw new Error("Failed to load workspaces");
+  return r.json();
+}
+
+export async function getProjectBySlug(slug: string): Promise<Project> {
+  const r = await fetch(
+    `${API.foundry}/api/projects/by-slug/${encodeURIComponent(slug)}`,
+    { headers: authHeaders() },
+  );
+  if (r.status === 401) throw new Error("Sign in again");
+  if (r.status === 403) throw new Error("You don't have access to this workspace");
+  if (r.status === 404) throw new Error("Workspace not found");
+  if (r.status === 503) throw new Error("Workspace failed to start");
+  if (!r.ok) throw new Error("Failed to open workspace");
   return r.json();
 }

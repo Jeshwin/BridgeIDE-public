@@ -230,6 +230,52 @@ async def create_project(pool: asyncpg.Pool, data: dict) -> dict:
     return _project_row_to_dict(row)
 
 
+async def list_projects_for_assignment(
+    pool: asyncpg.Pool,
+    course_id: int,
+    assignment_id: int,
+) -> list[dict]:
+    """Return every project for a course/assignment, joined with the owner user row."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT p.id, p.name, p.slug, p.user_id, p.group_canvas_id,
+                   p.environment_id, p.course_id, p.assignment_id,
+                   p.container_name, p.working_dir, p.docker_image, p.status,
+                   p.created_at, p.updated_at,
+                   u.display_name AS owner_display_name,
+                   u.email        AS owner_email,
+                   u.canvas_id    AS owner_canvas_id
+            FROM projects p
+            LEFT JOIN users u ON u.id = p.user_id
+            WHERE p.course_id = $1 AND p.assignment_id = $2
+            ORDER BY u.display_name NULLS LAST, p.created_at
+            """,
+            course_id,
+            assignment_id,
+        )
+    return [_project_with_owner_to_dict(r) for r in rows]
+
+
+async def get_project_by_slug_full(
+    pool: asyncpg.Pool,
+    slug: str,
+) -> dict | None:
+    """Return the full project row for a given slug, or None."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, name, slug, user_id, group_canvas_id, environment_id,
+                   course_id, assignment_id, container_name, working_dir,
+                   docker_image, status, created_at, updated_at
+            FROM projects
+            WHERE slug = $1
+            """,
+            slug,
+        )
+    return _project_row_to_dict(row) if row else None
+
+
 async def update_project_status(
     pool: asyncpg.Pool,
     project_id: str,
@@ -245,6 +291,34 @@ async def update_project_status(
             status,
             project_id,
         )
+
+
+def _project_with_owner_to_dict(row) -> dict:
+    base = {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "slug": row["slug"],
+        "user_id": str(row["user_id"]),
+        "group_canvas_id": row["group_canvas_id"],
+        "environment_id": str(row["environment_id"]),
+        "course_id": row["course_id"],
+        "assignment_id": row["assignment_id"],
+        "container_name": row["container_name"],
+        "working_dir": row["working_dir"],
+        "docker_image": row["docker_image"],
+        "status": row["status"],
+        "created_at": row["created_at"].isoformat(),
+        "updated_at": row["updated_at"].isoformat(),
+    }
+    if row["owner_display_name"] is not None or row["owner_email"] is not None:
+        base["owner"] = {
+            "display_name": row["owner_display_name"],
+            "email": row["owner_email"],
+            "canvas_id": int(row["owner_canvas_id"]) if row["owner_canvas_id"] is not None else None,
+        }
+    else:
+        base["owner"] = None
+    return base
 
 
 def _project_row_to_dict(row) -> dict:
