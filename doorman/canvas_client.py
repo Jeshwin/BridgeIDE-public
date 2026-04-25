@@ -111,5 +111,5 @@ class CanvasAPI:
     async def get_current_user_groups(self) -> list:
         return await self._paginate("/api/v1/users/self/groups")
 
-    async def get_group_users(self, group_id: int) -> list:
-        return await self._paginate(f"/api/v1/groups/{group_id}/users")
+    async def get_group_memberships(self, group_id: int) -> list:
+        return await self._paginate(f"/api/v1/groups/{group_id}/memberships")
