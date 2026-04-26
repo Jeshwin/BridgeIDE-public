@@ -7,7 +7,6 @@ import {
     PanelLeftClose,
     PanelLeftOpen,
     Search,
-    Terminal,
 } from "lucide-react";
 import {Button} from "@/components/ui/button";
 import ThemePicker from "@/components/themepicker";
@@ -43,7 +42,7 @@ export default function Navbar({
                     layoutDispatch({
                         type: "addTabWithHeuristic",
                         tab: new TabData("Test", {
-                            icon: <Terminal className="size-4" />,
+                            icon: <FlaskConical className="size-4" />,
                             terminalId: response.terminalId,
                         }),
                         heuristic: "topright",
@@ -85,8 +84,12 @@ export default function Navbar({
             </div>
             <div className="flex gap-2 items-center">
                 {isInstructor && hasTestScript && (
-                    <Button size="sm" variant="ghost" onClick={handleRunTest}>
-                        <FlaskConical className="size-4 mr-1" />
+                    <Button
+                        size="sm"
+                        onClick={handleRunTest}
+                        className="gap-1 bg-green-500/25 text-green-500"
+                    >
+                        <FlaskConical className="size-4" />
                         Test
                     </Button>
                 )}

@@ -60,6 +60,9 @@ class WebSocketAdapter:
         # Cache of read-only projects (populated via heartbeat responses)
         self._read_only_projects: Set[str] = set()
 
+        # Buffer for test terminal output — replayed when CloudShell calls connectTerminal
+        self._test_output_buffers: Dict[str, list] = {}
+
         # Register event handlers
         self._register_handlers()
 
@@ -552,6 +555,8 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
             terminal_id = data.get("id", "")
             rows = data.get("rows", None)
             cols = data.get("cols", None)
@@ -568,6 +573,20 @@ class WebSocketAdapter:
                     )
 
             self.terminal_service.register_output_callback(terminal_id, output_callback)
+
+            # Case A: terminal still running (slow test) — replay buffered output then stream live
+            existing = self.terminal_service.get_terminal(project_name, terminal_id)
+            if existing:
+                for chunk in self._test_output_buffers.pop(terminal_id, []):
+                    await self.sio.emit("terminalOutput", {"id": terminal_id, "data": chunk}, room=sid)
+                logger.info(f"Reconnecting to existing terminal {terminal_id}")
+                return {"success": True, "terminalId": terminal_id}
+
+            # Case B: terminal already finished but buffer saved — replay full run
+            if terminal_id in self._test_output_buffers:
+                for chunk in self._test_output_buffers.pop(terminal_id):
+                    await self.sio.emit("terminalOutput", {"id": terminal_id, "data": chunk}, room=sid)
+                return {"success": True, "terminalId": terminal_id}
 
             exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
 
@@ -603,6 +622,8 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False}
+
+            await self._maybe_heartbeat(project_name)
 
             terminal_id = data.get("id", "")
             input_data = data.get("data", "")
@@ -668,12 +689,17 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
+            await self._maybe_heartbeat(project_name)
+
             terminal_id = f"__bridge_test_{int(time.time())}"
+            self._test_output_buffers[terminal_id] = []
 
             async def output_callback(term_id, output_data):
                 if output_data is None:
                     await self.sio.emit("terminalExited", term_id, room=sid)
                 else:
+                    if term_id in self._test_output_buffers:
+                        self._test_output_buffers[term_id].append(output_data)
                     await self.sio.emit(
                         "terminalOutput", {"id": term_id, "data": output_data}, room=sid
                     )

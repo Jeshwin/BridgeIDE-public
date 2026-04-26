@@ -199,7 +199,11 @@ class TerminalService:
             else:
                 callback(session.terminal_id, None)
 
-        # Auto-respawn: create new terminal with same ID
+        # Only auto-respawn interactive shells (no command); one-shot command terminals exit cleanly
+        if session.command is not None:
+            self._close_session(session)
+            return
+
         logger.info(f"Auto-respawning terminal {session.terminal_id}")
 
         # Preserve the callback before closing (create_terminal won't re-register it)
@@ -333,6 +337,10 @@ class TerminalService:
         self._close_session(session)
 
         return True
+
+    def get_terminal(self, project_name: str, terminal_id: str) -> Optional["TerminalSession"]:
+        """Return the running TerminalSession for (project, id), or None."""
+        return self.terminals.get(project_name, {}).get(terminal_id)
 
     def register_output_callback(self, terminal_id: str, callback: Callable):
         """

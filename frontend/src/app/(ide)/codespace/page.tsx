@@ -300,6 +300,9 @@ export default function CodespacePage() {
         if (tab.options.type === "welcome") {
             return <WelcomeTab />;
         }
+        if (tab.options.terminalId) {
+            return <CloudShell tabId={tab.options.terminalId as string} />;
+        }
         if (tab.name === "Shell") {
             return <CloudShell tabId={tab.id} />;
         }
@@ -326,10 +329,6 @@ export default function CodespacePage() {
             lockedPaths={lockedPaths}
         >
             <ProjectStructureProvider>
-                <Navbar
-                    showExplorer={showExplorer}
-                    setShowExplorer={setShowExplorer}
-                />
                 <LaymanProvider
                     initialLayout={initialLayout}
                     renderPane={renderPane}
@@ -339,6 +338,10 @@ export default function CodespacePage() {
                     toolbarButtons={["splitBottom", "splitRight", "misc"]}
                 >
                     <LayoutPersist projectName={projectName} />
+                    <Navbar
+                        showExplorer={showExplorer}
+                        setShowExplorer={setShowExplorer}
+                    />
                     <div className="relative h-[calc(100vh-48px)] w-screen flex">
                         <FileExplorer showExplorer={showExplorer} />
                         <div className="h-full w-full flex-1">
