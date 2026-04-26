@@ -28,7 +28,7 @@ export default function TopBar() {
                     variant="ghost"
                     className="flex items-center gap-2 mx-4"
                 >
-                    <Link href="/">
+                    <Link href="/" className="flex items-center gap-2 mx-4">
                         <div>
                             <Logo size={6} />
                         </div>
