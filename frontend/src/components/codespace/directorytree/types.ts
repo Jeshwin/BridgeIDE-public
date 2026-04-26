@@ -27,6 +27,7 @@ export interface ProjectStructureContextType {
     setElementCreationState: Dispatch<SetStateAction<ElementCreationState>>;
     isGlobalDragging: boolean;
     setIsGlobalDragging: Dispatch<SetStateAction<boolean>>;
+    loading: boolean;
 }
 
 interface BaseProjectStructureAction {

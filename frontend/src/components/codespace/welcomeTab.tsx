@@ -1,4 +1,9 @@
-import {FolderOpen, MousePointer2, SplitSquareVertical, Terminal} from "lucide-react";
+import {
+    FolderOpen,
+    MousePointer2,
+    SplitSquareVertical,
+    Terminal,
+} from "lucide-react";
 
 const tips = [
     {
@@ -25,7 +30,7 @@ const tips = [
 
 export default function WelcomeTab() {
     return (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-muted px-8 gap-10">
+        <div className="w-full h-full flex flex-col items-center justify-center bg-background px-8 gap-10">
             <div className="text-center">
                 <h1 className="text-2xl font-semibold tracking-tight">
                     Welcome to BridgeIDE
@@ -39,7 +44,7 @@ export default function WelcomeTab() {
                 {tips.map(({icon: Icon, heading, body}) => (
                     <div
                         key={heading}
-                        className="flex gap-4 rounded-lg border bg-background p-4"
+                        className="flex gap-4 rounded-lg border bg-accent p-4"
                     >
                         <Icon className="size-5 mt-0.5 shrink-0 text-muted-foreground" />
                         <div>

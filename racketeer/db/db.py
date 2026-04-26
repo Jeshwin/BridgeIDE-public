@@ -123,6 +123,15 @@ async def close_db(app: web.Application) -> None:
         await app["db"].close()
 
 
+async def get_user_is_teacher(pool: asyncpg.Pool, user_id: str) -> bool:
+    """Return True if the user has instructor status."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT is_teacher FROM users WHERE id = $1", user_id
+        )
+    return bool(row and row["is_teacher"])
+
+
 async def get_project_by_slug(pool: asyncpg.Pool, slug: str) -> dict | None:
     """Fetch a project row by slug, or None if not found."""
     async with pool.acquire() as conn:

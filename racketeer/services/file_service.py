@@ -39,7 +39,7 @@ class FileService:
         """
         return file_path.lstrip("/")
 
-    async def read_file(self, project_name: str, file_path: str) -> Dict[str, Any]:
+    async def read_file(self, project_name: str, file_path: str, exec_user: str = "runner") -> Dict[str, Any]:
         """
         Read file contents.
 
@@ -61,6 +61,7 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             f'cat "{full_path}"',
+            user=exec_user,
         )
 
         if exit_code == 0:
@@ -72,7 +73,7 @@ class FileService:
             return {"success": False, "error": error_msg}
 
     async def write_file(
-        self, project_name: str, file_path: str, content: str
+        self, project_name: str, file_path: str, content: str, exec_user: str = "runner"
     ) -> Dict[str, Any]:
         """
         Write file contents.
@@ -101,6 +102,7 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
@@ -111,7 +113,7 @@ class FileService:
             logger.error(f"Error writing file {project_name}:{file_path}: {error_msg}")
             return {"success": False, "error": error_msg}
 
-    async def get_project_structure(self, project_name: str) -> Dict[str, Any]:
+    async def get_project_structure(self, project_name: str, exec_user: str = "runner") -> Dict[str, Any]:
         """
         Get project directory structure.
 
@@ -132,6 +134,7 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
@@ -149,7 +152,7 @@ class FileService:
             return {"success": False, "error": error_msg}
 
     async def create_item(
-        self, project_name: str, item_path: str, is_directory: bool
+        self, project_name: str, item_path: str, is_directory: bool, exec_user: str = "runner"
     ) -> Dict[str, Any]:
         """
         Create file or directory.
@@ -178,6 +181,7 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
@@ -193,7 +197,7 @@ class FileService:
             return {"success": False, "error": error_msg}
 
     async def move_item(
-        self, project_name: str, source_path: str, dest_path: str
+        self, project_name: str, source_path: str, dest_path: str, exec_user: str = "runner"
     ) -> Dict[str, Any]:
         """
         Move/rename file or directory.
@@ -221,19 +225,20 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
             logger.info(f"Moved item: {project_name}:{source_path} -> {dest_path}")
             # Get updated structure
-            structure_result = await self.get_project_structure(project_name)
+            structure_result = await self.get_project_structure(project_name, exec_user)
             return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to move item"
             logger.error(f"Error moving item {project_name}:{source_path}: {error_msg}")
             return {"success": False, "error": error_msg}
 
-    async def delete_item(self, project_name: str, item_path: str) -> Dict[str, Any]:
+    async def delete_item(self, project_name: str, item_path: str, exec_user: str = "runner") -> Dict[str, Any]:
         """
         Delete file or directory.
 
@@ -257,12 +262,13 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
             logger.info(f"Deleted item: {project_name}:{item_path}")
             # Get updated structure
-            structure_result = await self.get_project_structure(project_name)
+            structure_result = await self.get_project_structure(project_name, exec_user)
             return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to delete item"
@@ -270,7 +276,7 @@ class FileService:
             return {"success": False, "error": error_msg}
 
     async def duplicate_item(
-        self, project_name: str, source_path: str, dest_path: str
+        self, project_name: str, source_path: str, dest_path: str, exec_user: str = "runner"
     ) -> Dict[str, Any]:
         """
         Duplicate file or directory.
@@ -298,12 +304,13 @@ class FileService:
         exit_code, stdout, stderr = await self.container_service.exec_command(
             project_name,
             ["sh", "-c", command],
+            user=exec_user,
         )
 
         if exit_code == 0:
             logger.info(f"Duplicated item: {project_name}:{source_path} -> {dest_path}")
             # Get updated structure
-            structure_result = await self.get_project_structure(project_name)
+            structure_result = await self.get_project_structure(project_name, exec_user)
             return {"success": True, "structure": structure_result.get("data", [])}
         else:
             error_msg = stderr or "Failed to duplicate item"

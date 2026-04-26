@@ -4,6 +4,7 @@ import {useEffect, useState} from "react";
 import {useRouter} from "next/navigation";
 import {Button} from "@/components/ui/button";
 import {getAccessToken, getCanvasLoginUrl} from "@/lib/auth";
+import Logo from "@/components/logo";
 
 export default function LandingPage() {
     const router = useRouter();
@@ -31,27 +32,32 @@ export default function LandingPage() {
 
     return (
         <div className="min-h-screen flex flex-col items-center justify-center bg-muted p-6">
-            <div className="w-full max-w-sm space-y-6 text-center">
+            <div className="w-full flex flex-col max-w-lg space-y-4 p-12 rounded-lg text-center bg-card">
                 <div>
-                    <h1 className="text-3xl font-semibold tracking-tight">
-                        BridgeIDE
-                    </h1>
+                    <div className="flex items-center justify-center gap-2 mx-4">
+                        <div>
+                            <Logo size={10} />
+                        </div>
+                        <span className="truncate font-mono text-4xl font-bold">
+                            BridgeIDE
+                        </span>
+                    </div>
                     <p className="mt-2 text-sm text-muted-foreground">
                         Sign in with Canvas to access your courses and projects.
                     </p>
                 </div>
-                <Button asChild size="lg" className="w-full">
+                <Button size="lg" variant="default">
                     <a href={getCanvasLoginUrl()}>Sign in with Canvas</a>
                 </Button>
                 {IS_DEV_BYPASS && (
-                    <p className="text-sm text-muted-foreground">
+                    <Button size="lg" variant="outline">
                         <a
                             href="/dev-login"
                             className="text-primary hover:underline"
                         >
                             Dev login (bypass)
                         </a>
-                    </p>
+                    </Button>
                 )}
             </div>
         </div>

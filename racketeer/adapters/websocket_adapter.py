@@ -5,7 +5,7 @@ import time
 from racketeer.utils.auth_jwt import decode_token
 from racketeer.services.collab_manager import CollabManager
 from racketeer.utils.color import _deterministic_color
-from racketeer.db.db import get_project_by_slug
+from racketeer.db.db import get_project_by_slug, get_user_is_teacher
 from racketeer.models.project import Project
 import socketio
 from typing import Dict, Optional, Any, Set
@@ -60,6 +60,9 @@ class WebSocketAdapter:
         # Cache of read-only projects (populated via heartbeat responses)
         self._read_only_projects: Set[str] = set()
 
+        # Buffer for test terminal output — replayed when CloudShell calls connectTerminal
+        self._test_output_buffers: Dict[str, list] = {}
+
         # Register event handlers
         self._register_handlers()
 
@@ -101,10 +104,19 @@ class WebSocketAdapter:
             color = _deterministic_color(
                 user_id
             )  # hash user_id → one of N preset hex colors
+
+            # Determine instructor status from JWT claim, falling back to DB lookup
+            is_teacher = bool(payload.get("is_teacher", False))
+            if not is_teacher:
+                db_pool = self.app["db"] if self.app and "db" in self.app else None
+                if db_pool:
+                    is_teacher = await get_user_is_teacher(db_pool, user_id)
+
             self.socket_users[sid] = {
                 "user_id": user_id,
                 "display_name": display_name,
                 "color": color,
+                "is_teacher": is_teacher,
             }
 
             # Extract project from query parameters
@@ -334,7 +346,8 @@ class WebSocketAdapter:
 
             await self._maybe_heartbeat(project_name)
 
-            result = await self.file_service.read_file(project_name, client_file_path)
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
+            result = await self.file_service.read_file(project_name, client_file_path, exec_user)
             return result
 
         @self.sio.event
@@ -362,8 +375,9 @@ class WebSocketAdapter:
                 )
                 return
 
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
             result = await self.file_service.write_file(
-                project_name, client_file_path, new_content
+                project_name, client_file_path, new_content, exec_user
             )
             if not result["success"]:
                 error_msg = result.get("error", "Unknown error")
@@ -381,7 +395,8 @@ class WebSocketAdapter:
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
 
-            result = await self.file_service.get_project_structure(project_name)
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
+            result = await self.file_service.get_project_structure(project_name, exec_user)
             return result
 
         @self.sio.event
@@ -409,9 +424,10 @@ class WebSocketAdapter:
 
             item_path = action.get("itemPath", "")
             is_directory = action.get("isDirectory", False)
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
 
             result = await self.file_service.create_item(
-                project_name, item_path, is_directory
+                project_name, item_path, is_directory, exec_user
             )
             return result
 
@@ -440,9 +456,10 @@ class WebSocketAdapter:
 
             source_path = action.get("itemPath", "")
             dest_path = action.get("newItemPath", "")
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
 
             result = await self.file_service.move_item(
-                project_name, source_path, dest_path
+                project_name, source_path, dest_path, exec_user
             )
             return result
 
@@ -482,8 +499,9 @@ class WebSocketAdapter:
                 return {"success": False, "error": "Project is read-only"}
 
             item_path = action.get("itemPath", "")
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
 
-            result = await self.file_service.delete_item(project_name, item_path)
+            result = await self.file_service.delete_item(project_name, item_path, exec_user)
             return result
 
         @self.sio.event
@@ -510,6 +528,7 @@ class WebSocketAdapter:
                 return {"success": False, "error": "Project is read-only"}
 
             item_path = action.get("itemPath", "")
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
 
             # Generate unique name for duplicate
             new_path = await self.file_service.get_duplicate_name(
@@ -519,7 +538,7 @@ class WebSocketAdapter:
                 return []
 
             result = await self.file_service.duplicate_item(
-                project_name, item_path, new_path
+                project_name, item_path, new_path, exec_user
             )
             return result
 
@@ -535,6 +554,8 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False, "error": "Not connected to a project"}
+
+            await self._maybe_heartbeat(project_name)
 
             terminal_id = data.get("id", "")
             rows = data.get("rows", None)
@@ -553,12 +574,29 @@ class WebSocketAdapter:
 
             self.terminal_service.register_output_callback(terminal_id, output_callback)
 
+            # Case A: terminal still running (slow test) — replay buffered output then stream live
+            existing = self.terminal_service.get_terminal(project_name, terminal_id)
+            if existing:
+                for chunk in self._test_output_buffers.pop(terminal_id, []):
+                    await self.sio.emit("terminalOutput", {"id": terminal_id, "data": chunk}, room=sid)
+                logger.info(f"Reconnecting to existing terminal {terminal_id}")
+                return {"success": True, "terminalId": terminal_id}
+
+            # Case B: terminal already finished but buffer saved — replay full run
+            if terminal_id in self._test_output_buffers:
+                for chunk in self._test_output_buffers.pop(terminal_id):
+                    await self.sio.emit("terminalOutput", {"id": terminal_id, "data": chunk}, room=sid)
+                return {"success": True, "terminalId": terminal_id}
+
+            exec_user = "root" if self.socket_users.get(sid, {}).get("is_teacher") else "runner"
+
             # Create terminal
             created_id = await self.terminal_service.create_terminal(
                 project_name,
                 terminal_id=terminal_id,
                 rows=rows,
                 cols=cols,
+                user=exec_user,
             )
 
             if created_id:
@@ -584,6 +622,8 @@ class WebSocketAdapter:
             project_name = self.socket_projects.get(sid)
             if not project_name:
                 return {"success": False}
+
+            await self._maybe_heartbeat(project_name)
 
             terminal_id = data.get("id", "")
             input_data = data.get("data", "")
@@ -631,6 +671,53 @@ class WebSocketAdapter:
             # Close terminal
             await self.terminal_service.close_terminal(terminal_id)
             logger.info(f"Terminal disconnected: {terminal_id}")
+
+        @self.sio.event
+        async def runScript(sid, data):
+            """
+            Run the test script as root in a new terminal (instructor only).
+
+            Args:
+                sid: Socket ID
+                data: Empty dict (no payload needed)
+            """
+            user = self.socket_users.get(sid, {})
+            if not user.get("is_teacher"):
+                return {"success": False, "error": "Not authorized"}
+
+            project_name = self.socket_projects.get(sid)
+            if not project_name:
+                return {"success": False, "error": "Not connected to a project"}
+
+            await self._maybe_heartbeat(project_name)
+
+            terminal_id = f"__bridge_test_{int(time.time())}"
+            self._test_output_buffers[terminal_id] = []
+
+            async def output_callback(term_id, output_data):
+                if output_data is None:
+                    await self.sio.emit("terminalExited", term_id, room=sid)
+                else:
+                    if term_id in self._test_output_buffers:
+                        self._test_output_buffers[term_id].append(output_data)
+                    await self.sio.emit(
+                        "terminalOutput", {"id": term_id, "data": output_data}, room=sid
+                    )
+
+            self.terminal_service.register_output_callback(terminal_id, output_callback)
+
+            result = await self.terminal_service.create_terminal(
+                project_name,
+                terminal_id=terminal_id,
+                rows=24,
+                cols=80,
+                user="root",
+                command=["sh", "-c", 'exec "$BRIDGE_TEST_ENTRYPOINT"'],
+            )
+
+            if result:
+                return {"success": True, "terminalId": terminal_id}
+            return {"success": False, "error": "Failed to start test script"}
 
     def get_project_for_socket(self, sid: str) -> Optional[str]:
         """

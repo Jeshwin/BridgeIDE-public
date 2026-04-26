@@ -182,52 +182,5 @@ VALUES (
     false
 ) ON CONFLICT (id) DO NOTHING;
 
--- Seed default environments (only if table is empty)
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM environments LIMIT 1) THEN
-    INSERT INTO environments (name, owner_id, language, language_version, packages, file_structure, scripts)
-    VALUES
-      ('Python Starter',
-       '00000000-0000-0000-0000-000000000001', 'python', '3.11',
-       '[]',
-       '[{"name":"main.py","type":"file","locked":false}]',
-       '{}'),
-
-      ('Python + NumPy',
-       '00000000-0000-0000-0000-000000000001', 'python', '3.11',
-       '[{"name":"numpy","version":"latest"}]',
-       '[{"name":"main.py","type":"file","locked":false}]',
-       '{}'),
-
-      ('Node.js Starter',
-       '00000000-0000-0000-0000-000000000001', 'nodejs', '20',
-       '[]',
-       '[{"name":"index.js","type":"file","locked":false}]',
-       '{}'),
-
-      ('C Starter',
-       '00000000-0000-0000-0000-000000000001', 'c', 'C17',
-       '[]',
-       '[{"name":"main.c","type":"file","locked":false}]',
-       '{}'),
-
-      ('C++ Starter',
-       '00000000-0000-0000-0000-000000000001', 'cpp', 'C++17',
-       '[]',
-       '[{"name":"main.cpp","type":"file","locked":false}]',
-       '{}'),
-
-      ('Java Starter',
-       '00000000-0000-0000-0000-000000000001', 'java', '21',
-       '[]',
-       '[{"name":"Main.java","type":"file","locked":false}]',
-       '{}'),
-
-      ('R Starter',
-       '00000000-0000-0000-0000-000000000001', 'r', '4.3',
-       '[]',
-       '[{"name":"main.R","type":"file","locked":false}]',
-       '{}');
-  END IF;
-END $$;
+-- Default environments are seeded by the seeder service (scripts/seed_environments.py).
+-- Run: docker compose --profile seed up seeder

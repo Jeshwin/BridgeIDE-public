@@ -34,6 +34,15 @@ async function get<T>(path: string): Promise<T> {
   return r.json();
 }
 
+export type User = {
+  id: string;
+  email: string;
+  username: string;
+  display_name: string | null;
+  is_teacher: boolean;
+};
+
 export const fetchCourses = () => get<Course[]>("/api/courses");
 export const fetchCourseDetail = (courseId: number) =>
   get<CourseDetail>(`/api/courses/${courseId}`);
+export const fetchMe = () => get<User>("/me");

@@ -1,18 +1,20 @@
 import {
+    ReactNode,
     createContext,
     useCallback,
     useContext,
+    useEffect,
     useReducer,
     useState,
 } from "react";
 import {
     ElementCreationState,
-    ProjectStructure,
     ProjectStructureAction,
     ProjectStructureContextType,
 } from "./types";
 import {projectStructureReducer} from "./projectStructureReducer";
 import {ProjectContext} from "../projectContext";
+import {parseProjectStructure} from "./utils";
 
 export const ProjectStructureContext =
     createContext<ProjectStructureContextType>({
@@ -26,56 +28,54 @@ export const ProjectStructureContext =
         setElementCreationState: () => {},
         isGlobalDragging: false,
         setIsGlobalDragging: () => {},
+        loading: true,
     });
 
-// Create projectStructure provider
-export const ProjectStructureProvider = ({
-    initialProjectStructure,
-    children,
-}) => {
+export const ProjectStructureProvider = ({children}: {children: ReactNode}) => {
     const {socket} = useContext(ProjectContext);
+    const [loading, setLoading] = useState(true);
 
-    // Reducer hook for project structure state
     const [projectStructure, dispatch] = useReducer(
         projectStructureReducer,
-        initialProjectStructure
+        []
     );
 
-    // Wrapper around project structure reducer
-    // Optimistically sync with socket
-    // Roll back to prevState if sync fails
+    useEffect(() => {
+        if (!socket) return;
+        socket.emit("getProjectStructure", (val: {success: boolean; data: string[]}) => {
+            if (val?.success) {
+                dispatch({
+                    type: "rollback",
+                    prevState: parseProjectStructure(val.data),
+                    itemPath: "",
+                });
+            }
+            setLoading(false);
+        });
+    }, [socket]);
+
     const projectStructureDispatch = useCallback(
         async (action: ProjectStructureAction) => {
             const prevState = projectStructure;
             dispatch(action);
             try {
-                const response = await socket.emitWithAck(action.type, action);
+                const response = await socket!.emitWithAck(action.type, action);
                 if (!response.success) {
-                    dispatch({
-                        type: "rollback",
-                        prevState,
-                        itemPath: "",
-                    });
+                    dispatch({type: "rollback", prevState, itemPath: ""});
                 }
-            } catch (error) {
-                dispatch({
-                    type: "rollback",
-                    prevState,
-                    itemPath: "",
-                });
+            } catch {
+                dispatch({type: "rollback", prevState, itemPath: ""});
             }
         },
         [projectStructure, socket]
     );
 
-    // State for new element creation
     const [elementCreationState, setElementCreationState] =
         useState<ElementCreationState>({
             currentFile: "",
             showInput: false,
             itemType: "file",
         });
-    // Is the user dragging a file or folder?
     const [isGlobalDragging, setIsGlobalDragging] = useState<boolean>(false);
 
     return (
@@ -87,6 +87,7 @@ export const ProjectStructureProvider = ({
                 setElementCreationState,
                 isGlobalDragging,
                 setIsGlobalDragging,
+                loading,
             }}
         >
             {children}

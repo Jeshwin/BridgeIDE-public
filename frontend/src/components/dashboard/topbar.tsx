@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/tooltip";
 import {CircleHelp, Search} from "lucide-react";
 import {useState} from "react";
+import Link from "next/link";
 
 export default function TopBar() {
     const [searchTerm, setSearchTerm] = useState("");
@@ -27,12 +28,14 @@ export default function TopBar() {
                     variant="ghost"
                     className="flex items-center gap-2 mx-4"
                 >
-                    <div>
-                        <Logo size={6} />
-                    </div>
-                    <span className="truncate font-mono text-xl font-normal">
-                        BridgeIDE
-                    </span>
+                    <Link href="/">
+                        <div>
+                            <Logo size={6} />
+                        </div>
+                        <span className="truncate font-mono text-xl font-normal">
+                            BridgeIDE
+                        </span>
+                    </Link>
                 </Button>
                 <div className="flex-1 mx-20 max-w-96 relative">
                     <Input

@@ -86,6 +86,31 @@ async def list_environments(pool: asyncpg.Pool, owner_id: str) -> list[dict]:
     return [_row_to_dict(r) for r in rows]
 
 
+async def get_environment_by_project_slug(pool: asyncpg.Pool, slug: str) -> dict | None:
+    """Return the environment linked to a project (by slug), or None."""
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT e.id, e.name, e.language, e.language_version,
+                   e.scripts, e.file_structure
+            FROM environments e
+            JOIN projects p ON p.environment_id = e.id
+            WHERE p.slug = $1
+            """,
+            slug,
+        )
+    if not row:
+        return None
+    return {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "language": row["language"],
+        "language_version": row["language_version"],
+        "scripts": row["scripts"],
+        "file_structure": row["file_structure"],
+    }
+
+
 async def update_environment_build_status(
     pool: asyncpg.Pool,
     environment_id: str,

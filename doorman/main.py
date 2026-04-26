@@ -321,9 +321,9 @@ async def api_courses(request: web.Request) -> web.Response:
     if not canvas_id:
         # Dev users (no Canvas account) get a single stub course
         role = "Teacher" if user.get("is_teacher") else "Student"
-        return web.json_response([
-            {"id": 1, "name": "Dev Course", "course_code": "DEV101", "role": role}
-        ])
+        return web.json_response(
+            [{"id": 1, "name": "Dev Course", "course_code": "DEV101", "role": role}]
+        )
     api = await _canvas_api_for_user(UUID(user["id"]))
     try:
         courses = await api.get_user_courses()
@@ -364,12 +364,22 @@ async def api_course_detail(request: web.Request) -> web.Response:
             {
                 "course": {
                     "id": course_id,
-                    "name": "Dev Course" if course_id == 1 else f"Dev Course {course_id}",
+                    "name": "Dev Course"
+                    if course_id == 1
+                    else f"Dev Course {course_id}",
                     "course_code": "DEV101" if course_id == 1 else f"DEV{course_id}",
                 },
                 "assignments": [
-                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
-                ] if course_id == 1 else [],
+                    {
+                        "id": 1,
+                        "name": "Dev Assignment",
+                        "due_at": "—",
+                        "group_name": "—",
+                        "group_canvas_id": None,
+                    }
+                ]
+                if course_id == 1
+                else [],
                 "is_teacher": bool(user.get("is_teacher", False)),
             }
         )
