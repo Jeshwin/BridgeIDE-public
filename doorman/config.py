@@ -16,7 +16,7 @@ CANVAS_SCOPE = (
     "url:GET|/api/v1/courses/:course_id/group_categories "
     "url:GET|/api/v1/group_categories/:group_category_id/groups "
     "url:GET|/api/v1/courses/:course_id/groups url:GET|/api/v1/users/self/groups "
-    "url:GET|/api/v1/groups/:group_id/users"
+    "url:GET|/api/v1/groups/:group_id/users "
     "url:GET|/api/v1/groups/:group_id/memberships"
 )
 
