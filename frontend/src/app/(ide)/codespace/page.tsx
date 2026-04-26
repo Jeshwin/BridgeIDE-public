@@ -223,7 +223,10 @@ export default function CodespacePage() {
     useEffect(() => {
         if (!projectName) return;
 
-        const newSocket = io(`http://localhost:3333`, {
+        const racketeeerUrl =
+            process.env.NEXT_PUBLIC_RACKETEER_URL ?? "http://localhost:3333";
+        const newSocket = io(racketeeerUrl, {
+            path: "/racketeer/socket.io", //! Comment out line for local testing!
             query: {project: projectName},
             auth: {token: getAccessToken()},
         });
