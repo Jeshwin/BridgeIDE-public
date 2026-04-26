@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+import aiohttp
 import jwt
 from aiohttp import web
 import aiohttp
