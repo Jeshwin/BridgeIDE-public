@@ -26,6 +26,30 @@ export type CourseDetail = {
   course: { id: number; name: string; course_code: string | null };
   assignments: Assignment[];
   is_teacher: boolean;
+  is_staff: boolean;
+};
+
+export type RosterStudent = {
+  canvas_id: number;
+  name: string;
+  email: string | null;
+};
+
+export type RosterGroupMember = {
+  canvas_id: number;
+  name: string;
+};
+
+export type RosterGroup = {
+  group_canvas_id: number;
+  name: string;
+  members: RosterGroupMember[];
+};
+
+export type AssignmentRoster = {
+  is_group_assignment: boolean;
+  students: RosterStudent[];
+  groups: RosterGroup[];
 };
 
 async function get<T>(path: string): Promise<T> {
@@ -45,4 +69,6 @@ export type User = {
 export const fetchCourses = () => get<Course[]>("/api/courses");
 export const fetchCourseDetail = (courseId: number) =>
   get<CourseDetail>(`/api/courses/${courseId}`);
+export const fetchAssignmentRoster = (courseId: number, assignmentId: number) =>
+  get<AssignmentRoster>(`/api/courses/${courseId}/assignments/${assignmentId}/roster`);
 export const fetchMe = () => get<User>("/me");

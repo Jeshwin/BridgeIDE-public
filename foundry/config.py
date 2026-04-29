@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     foundry_doorman_url: str = ""
     doorman_secret_key: str = ""
     doorman_jwt_algorithm: str = "HS256"
+    foundry_doorman_url: str = "http://doorman:3334"
 
 
 settings = Settings()  # type: ignore
