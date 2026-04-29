@@ -120,6 +120,7 @@ class ContainerService:
         command: str | list[str],
         workdir: Optional[str] = None,
         environment: Optional[dict] = None,
+        user: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         """
         Create interactive exec instance (for PTY sessions).
@@ -160,6 +161,7 @@ class ContainerService:
                 tty=True,
                 workdir=workdir or project.working_dir,
                 environment=environment or {},
+                user=user or "",
             )
 
             exec_id = exec_instance['Id']

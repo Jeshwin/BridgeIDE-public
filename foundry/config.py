@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     foundry_cors_origins: str = "*"
     foundry_docker_socket: str = "unix:///var/run/docker.sock"
     foundry_environments_path: str = "/app/environments"
+    foundry_doorman_url: str = ""
     doorman_secret_key: str = ""
     doorman_jwt_algorithm: str = "HS256"
     foundry_doorman_url: str = "http://doorman:3334"

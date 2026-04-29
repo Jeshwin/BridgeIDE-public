@@ -268,6 +268,8 @@ export function projectStructureReducer(
             return deleteItem(state, action);
         case "duplicateItem":
             return duplicateItem(state, action);
+        case "rollback":
+            return action.prevState;
         default:
             return state;
     }

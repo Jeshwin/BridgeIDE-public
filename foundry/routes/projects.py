@@ -5,10 +5,12 @@ from uuid import uuid4
 import httpx
 import jwt
 from aiohttp import web
+import aiohttp
 
 from db.db import (
     get_assignment_environment,
     get_project_by_slug_full,
+    get_environment_by_project_slug,
     get_project_for_group,
     get_project_for_user,
     create_project,
@@ -24,8 +26,8 @@ def _bearer_token(request: web.Request) -> str | None:
     return None
 
 
-def _require_user(request: web.Request) -> str:
-    """Decode JWT, return user_id string. Raises HTTPUnauthorized on failure."""
+def _require_user(request: web.Request) -> tuple[str, str, bool]:
+    """Decode JWT, return (user_id, bearer_token, is_teacher). Raises HTTPUnauthorized on failure."""
     token = _bearer_token(request)
     if not token:
         raise web.HTTPUnauthorized(text="Missing token")
@@ -43,7 +45,60 @@ def _require_user(request: web.Request) -> str:
     user_id = payload.get("sub")
     if not user_id:
         raise web.HTTPUnauthorized(text="Invalid token payload")
-    return user_id
+    is_teacher = bool(payload.get("is_teacher", False))
+    return user_id, token, is_teacher
+
+
+async def _verify_group_membership_with_doorman(
+    config,
+    token: str,
+    course_id: int,
+    assignment_id: int,
+    group_canvas_id: int,
+) -> dict[str, object] | None:
+    """Ask Doorman whether this user may attach to a shared group project.
+
+    Returns None if allowed, or a JSON-serializable error payload for HTTP 403.
+    """
+    base = (config.foundry_doorman_url or "").strip()
+    if not base:
+        return None
+    url = (
+        f"{base.rstrip('/')}/api/courses/{course_id}/assignments/"
+        f"{assignment_id}/group-access"
+    )
+    try:
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(
+                url,
+                params={"group_canvas_id": group_canvas_id},
+                headers={"Authorization": f"Bearer {token}"},
+            ) as resp:
+                if resp.status != 200:
+                    text = await resp.text()
+                    return {
+                        "error": "group_access_check_failed",
+                        "message": text or "Could not verify group membership",
+                        "http_status": resp.status,
+                    }
+                data = await resp.json()
+    except aiohttp.ClientError as e:
+        raise web.HTTPBadGateway(text=f"Group access check failed: {e}") from e
+
+    if not data.get("allowed"):
+        reason = data.get("reason", "")
+        msg = {
+            "assignment_not_found": "That assignment was not found in this Canvas course.",
+            "not_group_member": "You are not in that Canvas group for this assignment.",
+        }.get(reason, "Group access was denied.")
+        out: dict[str, object] = {
+            "error": "group_access_denied",
+            "reason": reason,
+            "message": msg,
+        }
+        return out
+    return None
 
 
 async def _verify_staff(request: web.Request, course_id: int) -> None:
@@ -84,7 +139,7 @@ async def get_or_create_project(request: web.Request) -> web.Response:
 
     Returns the project metadata including the slug used to connect via Socket.IO.
     """
-    user_id = _require_user(request)
+    user_id, token, is_teacher = _require_user(request)
 
     try:
         course_id = int(request.match_info["course_id"])
@@ -113,13 +168,29 @@ async def get_or_create_project(request: web.Request) -> web.Response:
     # 2. Check environment is ready
     if env["build_status"] != "ready":
         return web.json_response(
-            {"error": "Environment is still building", "build_status": env["build_status"]},
+            {
+                "error": "Environment is still building",
+                "build_status": env["build_status"],
+            },
             status=409,
         )
 
     # 3. Look up existing project
+    project: dict | None = None
     if group_canvas_id is not None:
-        project = await get_project_for_group(pool, group_canvas_id, course_id, assignment_id)
+        project = await get_project_for_group(
+            pool, group_canvas_id, course_id, assignment_id
+        )
+        if project is None and not is_teacher:
+            # First user to create this group workspace — Canvas must confirm membership.
+            # Additional members join the same DB row once it exists; skip strict re-check
+            # (Canvas APIs are inconsistent across accounts).
+            # Instructors bypass the group membership check entirely.
+            group_denied = await _verify_group_membership_with_doorman(
+                config, token, course_id, assignment_id, group_canvas_id
+            )
+            if group_denied is not None:
+                return web.json_response(group_denied, status=403)
     else:
         project = await get_project_for_user(pool, user_id, course_id, assignment_id)
 
@@ -158,20 +229,23 @@ async def get_or_create_project(request: web.Request) -> web.Response:
         raise web.HTTPInternalServerError(text="Failed to start project container")
 
     # Persist project to DB
-    project = await create_project(pool, {
-        "id": project_id,
-        "name": slug,
-        "slug": slug,
-        "user_id": user_id,
-        "group_canvas_id": group_canvas_id,
-        "environment_id": env["id"],
-        "course_id": course_id,
-        "assignment_id": assignment_id,
-        "container_name": container_name,
-        "working_dir": "/workspace",
-        "docker_image": env["docker_image"],
-        "status": "running",
-    })
+    project = await create_project(
+        pool,
+        {
+            "id": project_id,
+            "name": slug,
+            "slug": slug,
+            "user_id": user_id,
+            "group_canvas_id": group_canvas_id,
+            "environment_id": env["id"],
+            "course_id": course_id,
+            "assignment_id": assignment_id,
+            "container_name": container_name,
+            "working_dir": "/workspace",
+            "docker_image": env["docker_image"],
+            "status": "running",
+        },
+    )
 
     return web.json_response(project, status=201)
 
@@ -226,3 +300,17 @@ async def get_project_by_slug(request: web.Request) -> web.Response:
     await update_project_status(pool, project["id"], "running")
     project["status"] = "running"
     return web.json_response(project)
+
+async def get_project_environment(request: web.Request) -> web.Response:
+    """GET /api/projects/{slug}/environment
+
+    Returns the environment linked to the given project slug.
+    Used by the IDE to determine locked paths and test script availability.
+    """
+    _require_user(request)  # validates auth only
+    slug = request.match_info["slug"]
+    pool = request.app["db"]
+    env = await get_environment_by_project_slug(pool, slug)
+    if env is None:
+        raise web.HTTPNotFound(text="Environment not found for project")
+    return web.json_response(env)

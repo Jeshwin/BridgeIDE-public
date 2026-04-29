@@ -169,7 +169,7 @@ class TestGenerateDockerfile:
             packages=[],
             file_structure=[],
             scripts={},
-            bridge_phases=[],
+            has_bridge=False,
             has_workspace_files=False,
         )
         assert "FROM python:3.12-slim" in df
@@ -185,7 +185,7 @@ class TestGenerateDockerfile:
                 packages=[],
                 file_structure=[],
                 scripts={},
-                bridge_phases=[],
+                has_bridge=False,
                 has_workspace_files=False,
             )
 
@@ -197,43 +197,38 @@ class TestGenerateDockerfile:
             packages=[],
             file_structure=[],
             scripts={},
-            bridge_phases=[],
+            has_bridge=False,
             has_workspace_files=True,
         )
         assert "COPY workspace/ /workspace/" in df
 
     def test_dockerfile_with_bridge_scripts(self):
-        """Includes COPY and chmod for run/build/test phases."""
+        """Includes COPY and chmod for the test bridge phase."""
         df = _generate_dockerfile(
             language="nodejs",
             language_version="22",
             packages=[],
             file_structure=[],
-            scripts={
-                "run": {"entrypoint": "run.sh"},
-                "test": {"entrypoint": "test.sh"},
-            },
-            bridge_phases=["run", "test"],
+            scripts={"entrypoint": "test.sh"},
+            has_bridge=True,
             has_workspace_files=False,
         )
-        assert "COPY bridge/run/ /bridge/run/" in df
         assert "COPY bridge/test/ /bridge/test/" in df
         assert "chmod +x" in df
-        assert "/bridge/run/run.sh" in df
         assert "/bridge/test/test.sh" in df
 
     def test_dockerfile_env_vars(self):
-        """Sets BRIDGE_RUN_ENTRYPOINT etc."""
+        """Sets BRIDGE_TEST_ENTRYPOINT env var."""
         df = _generate_dockerfile(
             language="python",
             language_version="3.10",
             packages=[],
             file_structure=[],
-            scripts={"run": {"entrypoint": "start.sh"}},
-            bridge_phases=["run"],
+            scripts={"entrypoint": "start.sh"},
+            has_bridge=True,
             has_workspace_files=False,
         )
-        assert 'ENV BRIDGE_RUN_ENTRYPOINT="/bridge/run/start.sh"' in df
+        assert 'ENV BRIDGE_TEST_ENTRYPOINT="/bridge/test/start.sh"' in df
 
 
 # ===================================================================

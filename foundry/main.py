@@ -9,6 +9,7 @@ from routes.assignments import get_assignment_env, put_assignment_env
 from routes.environments import get_environment_by_id, get_environments, post_environment
 from routes.projects import (
     get_or_create_project,
+    get_project_environment,
     get_project_by_slug,
     list_projects_for_assignment,
 )
@@ -79,6 +80,7 @@ def create_app() -> web.Application:
         list_projects_for_assignment,
     )
     app.router.add_get("/api/projects/by-slug/{slug}", get_project_by_slug)
+    app.router.add_get("/api/projects/{slug}/environment", get_project_environment)
 
     return app
 

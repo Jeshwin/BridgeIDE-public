@@ -110,13 +110,37 @@ def _mkdir_lines(file_structure: list[dict]) -> list[str]:
     return [f"RUN mkdir -p {dir_args}"]
 
 
+def _locked_permission_lines(file_structure: list[dict]) -> list[str]:
+    """Return RUN chmod/chown lines for locked items.
+
+    Locked files: root-owned, 444 — runner can read but not write or delete.
+    Locked dirs:  root-owned, 555 — runner can traverse/read but not create files inside.
+    """
+    lines = []
+    for item in file_structure:
+        if not item.get("locked"):
+            continue
+        name = item["name"]
+        if item.get("type") == "folder":
+            lines.append(
+                f"RUN chown -R root:root /workspace/{name} "
+                f"&& chmod 555 /workspace/{name} "
+                f"&& find /workspace/{name} -type f -exec chmod 444 {{}} \\;"
+            )
+        else:
+            lines.append(
+                f"RUN chown root:root /workspace/{name} && chmod 444 /workspace/{name}"
+            )
+    return lines
+
+
 def _generate_dockerfile(
     language: str,
     language_version: str,
     packages: list[dict],
     file_structure: list[dict],
     scripts: dict,
-    bridge_phases: list[str],
+    has_bridge: bool,
     has_workspace_files: bool,
 ) -> str:
     """Build the Dockerfile string for an environment."""
@@ -141,34 +165,31 @@ def _generate_dockerfile(
         # Create empty workspace directories from file_structure metadata
         lines.extend(_mkdir_lines(file_structure))
 
-    # Copy bridge script folders (inaccessible to students at /workspace)
-    for phase in ("run", "build", "test"):
-        if phase in bridge_phases:
-            lines.append(f"COPY bridge/{phase}/ /bridge/{phase}/")
+    # Copy test bridge scripts — inaccessible to students (chmod 700 applied below)
+    if has_bridge:
+        lines.append("COPY bridge/test/ /bridge/test/")
 
-    # chmod entrypoints
-    chmod_targets = []
-    for phase in ("run", "build", "test"):
-        entry = scripts.get(phase, {})
-        if (
-            isinstance(entry, dict)
-            and entry.get("entrypoint")
-            and phase in bridge_phases
-        ):
-            chmod_targets.append(f"/bridge/{phase}/{entry['entrypoint']}")
-    if chmod_targets:
-        lines.append(f"RUN chmod +x {' '.join(chmod_targets)}")
+    # Make test entrypoint executable and record its path as an ENV var
+    entrypoint = scripts.get("entrypoint") if isinstance(scripts, dict) else None
+    if entrypoint and has_bridge:
+        lines.append(f"RUN chmod +x /bridge/test/{entrypoint}")
+        lines.append(f'ENV BRIDGE_TEST_ENTRYPOINT="/bridge/test/{entrypoint}"')
 
-    # ENV vars for entrypoints
-    for phase in ("run", "build", "test"):
-        entry = scripts.get(phase, {})
-        if (
-            isinstance(entry, dict)
-            and entry.get("entrypoint")
-            and phase in bridge_phases
-        ):
-            env_key = f"BRIDGE_{phase.upper()}_ENTRYPOINT"
-            lines.append(f'ENV {env_key}="/bridge/{phase}/{entry["entrypoint"]}"')
+    # Create non-root runner user (UID 1000) — student sessions run as this user
+    lines.append("RUN useradd -m -u 1000 runner")
+
+    # Transfer workspace ownership to runner so students can read/write their files
+    lines.append("RUN chown -R runner:runner /workspace")
+
+    # Re-lock specific files/dirs — transferred back to root, made read-only
+    lines.extend(_locked_permission_lines(file_structure))
+
+    # Lock /bridge entirely — runner cannot read or execute test scripts
+    if has_bridge:
+        lines.append("RUN chown -R root:root /bridge && chmod 700 /bridge")
+
+    # Default to runner; instructors override via docker exec --user root
+    lines.append("USER runner")
 
     lines.append('CMD ["bash"]')
     return "\n".join(lines) + "\n"
@@ -176,11 +197,10 @@ def _generate_dockerfile(
 
 def _build_tar_context(
     dockerfile_content: str,
-    bridge_base: Path,
-    bridge_phases: list[str],
+    bridge_test_dir: Path | None,
     workspace_dir: Path | None = None,
 ) -> io.BytesIO:
-    """Pack Dockerfile + workspace + bridge script files into an in-memory tar."""
+    """Pack Dockerfile + workspace + bridge/test script files into an in-memory tar."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         # Add Dockerfile
@@ -199,17 +219,13 @@ def _build_tar_context(
                     )  # workspace/...
                     tar.add(abs_path, arcname=str(rel_path))
 
-        # Add bridge files for each phase as bridge/{phase}/{relative_path}
-        for phase in bridge_phases:
-            phase_dir = bridge_base / phase
-            if not phase_dir.is_dir():
-                continue
-            for root, _, files in os.walk(phase_dir):
+        # Add bridge/test files as bridge/test/{relative_path}
+        if bridge_test_dir and bridge_test_dir.is_dir():
+            for root, _, files in os.walk(bridge_test_dir):
                 for fname in files:
                     abs_path = Path(root) / fname
-                    rel_path = abs_path.relative_to(
-                        bridge_base.parent
-                    )  # bridge/phase/...
+                    # relative_to env_base → bridge/test/...
+                    rel_path = abs_path.relative_to(bridge_test_dir.parent.parent)
                     tar.add(abs_path, arcname=str(rel_path))
 
     buf.seek(0)
@@ -233,7 +249,6 @@ class ImageBuilder:
             tag=image_tag,
             rm=True,
             pull=True,
-            # decode=True,
         )
         for chunk in log_gen[1]:
             if "error" in chunk:  # type: ignore
@@ -256,15 +271,10 @@ class ImageBuilder:
 
         image_tag = f"bridgeide-env-{environment_id}:latest"
         env_base = self.environments_base_path / environment_id
-        bridge_base = env_base / "bridge"
+        bridge_test_dir = env_base / "bridge" / "test"
         workspace_dir = env_base / "workspace"
 
-        # Which bridge phases have files on disk?
-        bridge_phases = [
-            phase
-            for phase in ("run", "build", "test")
-            if (bridge_base / phase).is_dir()
-        ]
+        has_bridge = bridge_test_dir.is_dir() and any(bridge_test_dir.iterdir())
         has_workspace_files = workspace_dir.is_dir() and any(workspace_dir.iterdir())
 
         await update_environment_build_status(pool, environment_id, "building")
@@ -276,13 +286,12 @@ class ImageBuilder:
                 packages,
                 file_structure,
                 scripts,
-                bridge_phases,
+                has_bridge,
                 has_workspace_files,
             )
             tar_context = _build_tar_context(
                 dockerfile,
-                bridge_base,
-                bridge_phases,
+                bridge_test_dir if has_bridge else None,
                 workspace_dir if has_workspace_files else None,
             )
 

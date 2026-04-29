@@ -1,7 +1,8 @@
 import {useState, useContext, useEffect, MouseEventHandler} from "react";
 import ProjectStructureContext from "./projectStructureProvider";
+import {ProjectContext} from "@/components/codespace/projectContext";
 
-import {EllipsisVertical, File, Worm} from "lucide-react";
+import {EllipsisVertical, File, Lock, Worm} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {
     ContextMenu,
@@ -41,6 +42,7 @@ export default function FileElement({item, parent, level}) {
         setIsGlobalDragging,
     } = useContext(ProjectStructureContext);
     const {setGlobalDragging, layoutDispatch} = useContext(LaymanContext);
+    const {lockedPaths} = useContext(ProjectContext);
     const [showDots, setShowDots] = useState(false);
     const [showRename, setShowRename] = useState(false);
     const [newName, setNewName] = useState("");
@@ -49,6 +51,7 @@ export default function FileElement({item, parent, level}) {
         ? `var(--${item.name[0].toUpperCase()})`
         : "#9D9D9D";
     const filePath = `${parent}${parent ? "/" : ""}${item.name}`;
+    const isLocked = lockedPaths.has(filePath);
 
     const handleClick: MouseEventHandler<HTMLLIElement> = (event) => {
         console.log(`Selected ${filePath}`);
@@ -135,10 +138,12 @@ export default function FileElement({item, parent, level}) {
     };
 
     const handleToggleRename = () => {
+        if (isLocked) return;
         setShowRename(true);
     };
 
     const handleDuplicate = () => {
+        if (isLocked) return;
         projectStructureDispatch({
             type: "duplicateItem",
             itemPath: filePath,
@@ -147,6 +152,7 @@ export default function FileElement({item, parent, level}) {
 
     // User confirms deletion in the modal
     const handleDelete = () => {
+        if (isLocked) return;
         projectStructureDispatch({
             type: "deleteItem",
             itemPath: filePath,
@@ -167,8 +173,8 @@ export default function FileElement({item, parent, level}) {
         });
     };
 
-    // Show rename file form only if showRename flag is set
-    if (showRename) {
+    // Show rename file form only if showRename flag is set (never for locked files)
+    if (showRename && !isLocked) {
         return (
             <form
                 style={{
@@ -221,6 +227,9 @@ export default function FileElement({item, parent, level}) {
                             }}
                             className="size-4 mr-1"
                         />
+                        {isLocked && (
+                            <Lock className="size-3 mr-1 text-yellow-500 shrink-0" />
+                        )}
                         <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                             {item.name}
                         </span>
@@ -259,11 +268,15 @@ export default function FileElement({item, parent, level}) {
                                         </DropdownMenuShortcut>
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem onClick={handleDuplicate}>
+                                    <DropdownMenuItem
+                                        onClick={handleDuplicate}
+                                        className={isLocked ? "pointer-events-none opacity-40" : ""}
+                                    >
                                         Duplicate
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         onClick={handleToggleRename}
+                                        className={isLocked ? "pointer-events-none opacity-40" : ""}
                                     >
                                         Rename
                                         <DropdownMenuShortcut>
@@ -271,7 +284,7 @@ export default function FileElement({item, parent, level}) {
                                         </DropdownMenuShortcut>
                                     </DropdownMenuItem>
                                     <DialogTrigger asChild>
-                                        <DropdownMenuItem className="text-destructive bg-destructive/25 hover:bg-destructive/50">
+                                        <DropdownMenuItem className={`text-destructive bg-destructive/25 hover:bg-destructive/50 ${isLocked ? "pointer-events-none opacity-40" : ""}`}>
                                             Delete
                                             <DropdownMenuShortcut>
                                                 ⌘⌫
@@ -299,15 +312,21 @@ export default function FileElement({item, parent, level}) {
                         <ContextMenuShortcut>⌘⇧C</ContextMenuShortcut>
                     </ContextMenuItem>
                     <ContextMenuSeparator />
-                    <ContextMenuItem onClick={handleDuplicate}>
+                    <ContextMenuItem
+                        onClick={handleDuplicate}
+                        className={isLocked ? "pointer-events-none opacity-40" : ""}
+                    >
                         Duplicate
                     </ContextMenuItem>
-                    <ContextMenuItem onClick={handleToggleRename}>
+                    <ContextMenuItem
+                        onClick={handleToggleRename}
+                        className={isLocked ? "pointer-events-none opacity-40" : ""}
+                    >
                         Rename
                         <ContextMenuShortcut>⮐</ContextMenuShortcut>
                     </ContextMenuItem>
                     <DialogTrigger asChild>
-                        <ContextMenuItem className="text-destructive bg-destructive/25 hover:bg-destructive/50">
+                        <ContextMenuItem className={`text-destructive bg-destructive/25 hover:bg-destructive/50 ${isLocked ? "pointer-events-none opacity-40" : ""}`}>
                             Delete
                             <ContextMenuShortcut>⌘⌫</ContextMenuShortcut>
                         </ContextMenuItem>

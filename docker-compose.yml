@@ -62,8 +62,8 @@ services:
       - DOORMAN_CORS_ORIGINS=*
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
-      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
-      - CANVAS_CLIENT_ID=10000000000003
+      - CANVAS_BASE_URL=${CANVAS_BASE_URL:-}
+      - CANVAS_CLIENT_ID=10000000000001
       - CANVAS_REDIRECT_URI=${FRONTEND_URL:-http://localhost:3000}/api/doorman/auth/canvas/callback
       - CANVAS_CLIENT_SECRET=${CANVAS_CLIENT_SECRET:-}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
@@ -202,6 +202,27 @@ services:
       retries: 3
     restart: unless-stopped
 
+
+  # =============================================================================
+  # SEEDER (run once with: docker compose --profile seed up seeder)
+  # =============================================================================
+
+  seeder:
+    profiles: ["seed"]
+    build:
+      context: ./scripts
+      dockerfile: Dockerfile.seed
+    environment:
+      - FOUNDRY_URL=http://foundry:3335
+      - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
+    depends_on:
+      foundry:
+        condition: service_healthy
+      doorman:
+        condition: service_healthy
+    networks:
+      - infra-network
+    restart: "no"
 
 # =============================================================================
 # VOLUMES
