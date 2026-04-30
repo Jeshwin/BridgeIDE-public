@@ -158,12 +158,12 @@ export default function CodespacePage() {
     const [socket, setSocket] = useState<Socket>();
     const [showExplorer, setShowExplorer] = useState<boolean>(true);
     const [initialLayout, setInitialLayout] = useState<LaymanLayout>();
-  
+
     const [envScripts, setEnvScripts] = useState<Scripts>(null);
     const [envFileStructure, setEnvFileStructure] = useState<FileEntry[]>([]);
 
     const [isInstructor, setIsInstructor] = useState(false);
-  
+
     // Resolve direct ?project=<slug> — authorize caller and ensure container is running
     useEffect(() => {
         if (!directProjectName) return;
@@ -178,7 +178,9 @@ export default function CodespacePage() {
             })
             .catch((err: unknown) => {
                 setProvisionError(
-                    err instanceof Error ? err.message : "Failed to open workspace"
+                    err instanceof Error
+                        ? err.message
+                        : "Failed to open workspace"
                 );
                 setProvisioning(false);
             });
@@ -242,10 +244,9 @@ export default function CodespacePage() {
     useEffect(() => {
         if (!projectName) return;
 
-        const racketeeerUrl =
-            process.env.NEXT_PUBLIC_RACKETEER_URL ?? "";
+        const racketeeerUrl = process.env.NEXT_PUBLIC_RACKETEER_URL ?? "";
         const newSocket = io(racketeeerUrl, {
-            path: "/api/racketeer/socket.io",
+            path: "/racketeer/socket.io",
             query: {project: projectName},
             auth: {token: getAccessToken()},
         });
