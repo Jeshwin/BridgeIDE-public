@@ -10,6 +10,8 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_RACKETEER_URL
+ENV NEXT_PUBLIC_RACKETEER_URL=$NEXT_PUBLIC_RACKETEER_URL
 RUN npm run build
 
 # Stage 2: Runner

@@ -243,9 +243,9 @@ export default function CodespacePage() {
         if (!projectName) return;
 
         const racketeeerUrl =
-            process.env.NEXT_PUBLIC_RACKETEER_URL ?? "http://localhost:3333";
+            process.env.NEXT_PUBLIC_RACKETEER_URL ?? "";
         const newSocket = io(racketeeerUrl, {
-            path: "/racketeer/socket.io", //! Comment out line for local testing!
+            path: "/api/racketeer/socket.io",
             query: {project: projectName},
             auth: {token: getAccessToken()},
         });
