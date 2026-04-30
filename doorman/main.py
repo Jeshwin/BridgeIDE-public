@@ -371,8 +371,16 @@ async def api_course_detail(request: web.Request) -> web.Response:
                     "course_code": "DEV101" if course_id == 1 else f"DEV{course_id}",
                 },
                 "assignments": [
-                    {"id": 1, "name": "Dev Assignment", "due_at": "—", "group_name": "—", "group_canvas_id": None}
-                ] if course_id == 1 else [],
+                    {
+                        "id": 1,
+                        "name": "Dev Assignment",
+                        "due_at": "—",
+                        "group_name": "—",
+                        "group_canvas_id": None,
+                    }
+                ]
+                if course_id == 1
+                else [],
                 "is_teacher": dev_is_teacher,
                 "is_staff": dev_is_teacher,
             }
@@ -385,7 +393,7 @@ async def api_course_detail(request: web.Request) -> web.Response:
         enrollments = await api.get_course_enrollments(
             course_id, include_group_ids=True
         )
-        users = {u["id"]: u for u in await api.get_course_users(course_id)}
+        # users = {u["id"]: u for u in await api.get_course_users(course_id)}
     except Exception as e:
         raise web.HTTPServiceUnavailable(text=str(e))
 
@@ -443,12 +451,13 @@ async def api_course_detail(request: web.Request) -> web.Response:
         }
     )
 
-async def api_assignment_group_access(request: web.Request) -> web.Response:
-    """GET /api/courses/{course_id}/assignments/{assignment_id}/group-access?group_canvas_id=N
 
-    Returns whether the caller may use a shared group project for this assignment.
-    Used by Foundry before provisioning a group workspace. Dev users (no Canvas)
-    are allowed so local multi-user testing still works.
+async def api_assignment_roster(request: web.Request) -> web.Response:
+    """List the course roster for an assignment, plus group membership when applicable.
+
+    Caller must be staff (Teacher or TA). Used by the instructor assignment view
+    to show every student's workspace status alongside students who have not yet
+    started.
     """
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
@@ -522,29 +531,36 @@ async def api_assignment_group_access(request: web.Request) -> web.Response:
             members = [
                 {
                     "canvas_id": int(m["id"]),
-                    "name": m.get("name") or m.get("sortable_name") or f"User {m['id']}",
+                    "name": m.get("name")
+                    or m.get("sortable_name")
+                    or f"User {m['id']}",
                 }
                 for m in members_raw
                 if m.get("id") is not None
             ]
-            groups.append({
-                "group_canvas_id": int(gid),
-                "name": g.get("name") or f"Group {gid}",
-                "members": members,
-            })
+            groups.append(
+                {
+                    "group_canvas_id": int(gid),
+                    "name": g.get("name") or f"Group {gid}",
+                    "members": members,
+                }
+            )
 
-    return web.json_response({
-        "is_group_assignment": is_group_assignment,
-        "students": students,
-        "groups": groups,
-    })
-  
-  async def api_assignment_roster(request: web.Request) -> web.Response:
-    """List the course roster for an assignment, plus group membership when applicable.
+    return web.json_response(
+        {
+            "is_group_assignment": is_group_assignment,
+            "students": students,
+            "groups": groups,
+        }
+    )
 
-    Caller must be staff (Teacher or TA). Used by the instructor assignment view
-    to show every student's workspace status alongside students who have not yet
-    started.
+
+async def api_assignment_group_access(request: web.Request) -> web.Response:
+    """GET /api/courses/{course_id}/assignments/{assignment_id}/group-access?group_canvas_id=N
+
+    Returns whether the caller may use a shared group project for this assignment.
+    Used by Foundry before provisioning a group workspace. Dev users (no Canvas)
+    are allowed so local multi-user testing still works.
     """
     _, user = await _require_user(request)
     canvas_id = user.get("canvas_id")
@@ -622,7 +638,8 @@ def create_app() -> web.Application:
     app.router.add_get("/api/courses/{course_id}", api_course_detail)
     app.router.add_get(
         "/api/courses/{course_id}/assignments/{assignment_id}/roster",
-        api_assignment_roster)
+        api_assignment_roster,
+    )
     app.router.add_get(
         "/api/courses/{course_id}/assignments/{assignment_id}/group-access",
         api_assignment_group_access,
