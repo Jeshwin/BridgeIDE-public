@@ -4,18 +4,33 @@ def apply_changes(doc: str, changes: list) -> str:
     The ChangeSet toJSON() format is a flat array where each element is:
       - int N          → retain N characters
       - [delCount, *lines] → delete delCount chars, insert "\\n".join(lines)
+
+    Raises ValueError if the ChangeSet's input length does not equal len(doc),
+    which signals the change was generated against a divergent document state.
     """
     pos = 0
     result = []
     for section in changes:
         if isinstance(section, int):
+            if pos + section > len(doc):
+                raise ValueError(
+                    f"retain {section} at pos {pos} exceeds doc length {len(doc)}"
+                )
             result.append(doc[pos : pos + section])
             pos += section
         elif isinstance(section, list):
             deleted = section[0]
+            if pos + deleted > len(doc):
+                raise ValueError(
+                    f"delete {deleted} at pos {pos} exceeds doc length {len(doc)}"
+                )
             pos += deleted
             if len(section) > 1:
                 result.append("\n".join(section[1:]))
+    if pos != len(doc):
+        raise ValueError(
+            f"ChangeSet input length {pos} does not match doc length {len(doc)}"
+        )
     return "".join(result)
 
 
@@ -60,6 +75,8 @@ class CollabManager:
              or {"accepted": False, "version": current_version, "updates": [missed_updates]}
         """
         file_key = f"{project_name}:{file_path}"
+        if file_key not in self.document_states:
+            return {"accepted": False, "resync": True}
         state = self.document_states[file_key]
 
         # 1. Check version — reject only if client is strictly behind
@@ -70,10 +87,17 @@ class CollabManager:
                 "updates": state["history"][client_version:],
             }
 
-        # 2. Apply each update's changes to the running document
+        # 2. Apply each update's changes to the running document.
+        # If any update's input length doesn't match the current doc, the
+        # client's view has diverged — signal a full resync rather than
+        # silently corrupting state.
         doc = state["doc"]
-        for update in updates:
-            doc = apply_changes(doc, update["changes"])
+        try:
+            for update in updates:
+                doc = apply_changes(doc, update["changes"])
+        except ValueError:
+            return {"accepted": False, "resync": True}
+
         state["doc"] = doc
 
         # 3. Update history to include updates

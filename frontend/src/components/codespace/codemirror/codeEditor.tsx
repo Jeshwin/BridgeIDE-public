@@ -18,6 +18,7 @@ export default function CodeEditor({filePath}: {filePath: string}) {
     const themeCompartment = useRef(new Compartment());
     const languageCompartment = useRef(new Compartment());
     const [fileError, setFileError] = useState<string>();
+    const [resyncCount, setResyncCount] = useState(0);
 
     // Theme switching via compartment reconfigure
     useEffect(() => {
@@ -36,15 +37,13 @@ export default function CodeEditor({filePath}: {filePath: string}) {
             window.removeEventListener("themechange", handleThemeChange);
     }, []);
 
-    // Editor lifecycle: openFile → create EditorView → destroy on cleanup
+    // Editor lifecycle: openFile → create EditorView → destroy on cleanup.
+    // resyncCount is bumped by the collab plugin when the server reports the
+    // client's view has diverged, forcing a full reload.
     useEffect(() => {
-        console.log("Hello!");
-
         if (!socket || !containerRef.current) return;
 
         let cancelled = false;
-
-        console.log("Hello!");
 
         socket.emit(
             "openFile",
@@ -58,15 +57,12 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                       }
                     | {error: string}
             ) => {
-                console.log("Hello!");
                 if (cancelled || !containerRef.current) return;
 
                 if ("error" in response) {
                     setFileError(response.error);
                     return;
                 }
-
-                console.dir(response);
 
                 const {version, doc} = response;
                 const initialTheme =
@@ -81,7 +77,9 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                         themeCompartment.current.of(
                             initialTheme === "dark" ? myDarkTheme : myLightTheme
                         ),
-                        collabExtension(filePath, version, socket),
+                        collabExtension(filePath, version, socket, () =>
+                            setResyncCount((n) => n + 1)
+                        ),
                         remoteCursors(),
                         EditorView.theme({
                             "&": {height: "100%"},
@@ -90,6 +88,9 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                     ],
                 });
 
+                if (viewRef.current) {
+                    viewRef.current.destroy();
+                }
                 const view = new EditorView({
                     state,
                     parent: containerRef.current,
@@ -116,7 +117,7 @@ export default function CodeEditor({filePath}: {filePath: string}) {
                 viewRef.current = null;
             }
         };
-    }, [filePath, socket]);
+    }, [filePath, socket, resyncCount]);
 
     if (fileError) {
         return (

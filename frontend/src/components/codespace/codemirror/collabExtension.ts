@@ -34,7 +34,8 @@ class CollabPlugin {
     constructor(
         private view: EditorView,
         private filePath: string,
-        private socket: Socket
+        private socket: Socket,
+        private onResync: () => void
     ) {
         this._onPullUpdates = (data) => {
             if (data.file_path !== this.filePath || this.destroyed) return;
@@ -92,6 +93,7 @@ class CollabPlugin {
             accepted: boolean;
             version?: number;
             updates?: any[];
+            resync?: boolean;
         }>((resolve) =>
             this.socket.emit(
                 "pushUpdates",
@@ -103,6 +105,13 @@ class CollabPlugin {
         );
 
         this.pushing = false;
+
+        if (this.destroyed) return;
+
+        if (!result.accepted && result.resync) {
+            this.onResync();
+            return;
+        }
 
         if (!result.accepted && result.updates?.length) {
             const missed: Update[] = result.updates.map((u: any) => ({
@@ -140,12 +149,13 @@ class CollabPlugin {
 export function collabExtension(
     filePath: string,
     startVersion: number,
-    socket: Socket
+    socket: Socket,
+    onResync: () => void
 ): Extension {
     const plugin = ViewPlugin.fromClass(
         class extends CollabPlugin {
             constructor(view: EditorView) {
-                super(view, filePath, socket);
+                super(view, filePath, socket, onResync);
             }
         }
     );
