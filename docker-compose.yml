@@ -146,7 +146,7 @@ services:
       - RACKETEER_REDIS_URL=redis://redis:6379
       - RACKETEER_IDLE_TIMEOUT_SECONDS=600
       - RACKETEER_DUE_DATE_POLL_INTERVAL_SECONDS=300
-      - RACKETEER_CANVAS_BASE_URL=${CANVAS_BASE_URL:-https://bridge-canvas.duckdns.org}
+      - RACKETEER_CANVAS_BASE_URL=${CANVAS_BASE_URL:-http://http://ec2-3-147-146-167.us-east-2.compute.amazonaws.com}
       - RACKETEER_NODE_ID=local
       - RACKETEER_HEARTBEAT_INTERVAL_SECONDS=60
     volumes:
@@ -183,9 +183,9 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=${NODE_ENV:-production}
-      - NEXT_PUBLIC_RACKETEER_URL=${NEXT_PUBLIC_RACKETEER_URL:-http://localhost:3333}
-      - NEXT_PUBLIC_DOORMAN_URL=${NEXT_PUBLIC_DOORMAN_URL:-http://localhost:3334}
-      - NEXT_PUBLIC_FOUNDRY_URL=${NEXT_PUBLIC_FOUNDRY_URL:-http://localhost:3335}
+      - NEXT_PUBLIC_RACKETEER_URL=${NEXT_PUBLIC_RACKETEER_URL:-https://bridgeide.org}
+      - NEXT_PUBLIC_DOORMAN_URL=${NEXT_PUBLIC_DOORMAN_URL:-https://bridgeide.org/doorman}
+      - NEXT_PUBLIC_FOUNDRY_URL=${NEXT_PUBLIC_FOUNDRY_URL:-https://bridgeide.org/foundry}
       - NEXT_TELEMETRY_DISABLED=1
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=false
     depends_on:

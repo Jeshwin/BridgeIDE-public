@@ -11,6 +11,9 @@ services:
   frontend:
     environment:
       - NEXT_PUBLIC_DEV_AUTH_BYPASS=true
+      - NEXT_PUBLIC_RACKETEER_URL=http://localhost:3333
+      - NEXT_PUBLIC_DOORMAN_URL=http://localhost:3334
+      - NEXT_PUBLIC_FOUNDRY_URL=http://localhost:3335
       - NEXT_MODE=development
       - NODE_ENV=development
     volumes:
