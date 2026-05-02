@@ -40,7 +40,6 @@ import {
     NodeJSIcon,
     PythonIcon,
     RIcon,
-    RustIcon,
 } from "@/components/icons/languages/icons";
 import {
     createEnvironment,
@@ -65,7 +64,7 @@ const LANGUAGES: LanguageOption[] = [
         value: "python",
         label: "Python",
         Icon: PythonIcon,
-        versions: ["3.13", "3.12", "3.11", "3.10", "3.9"],
+        versions: ["3.12", "3.11", "3.10", "3.9"],
         packagePlaceholder: "numpy 1.26",
     },
     {
@@ -79,14 +78,14 @@ const LANGUAGES: LanguageOption[] = [
         value: "c",
         label: "C",
         Icon: CIcon,
-        versions: ["C23", "C17", "C11", "C99"],
+        versions: ["C17", "C11", "C99"],
         packagePlaceholder: "libssl-dev (apt package name)",
     },
     {
         value: "cpp",
         label: "C++",
         Icon: CppIcon,
-        versions: ["C++23", "C++20", "C++17", "C++14", "C++11"],
+        versions: ["C++23", "C++20", "C++17"],
         packagePlaceholder: "libssl-dev (apt package name)",
     },
     {
@@ -102,13 +101,6 @@ const LANGUAGES: LanguageOption[] = [
         Icon: RIcon,
         versions: ["4.4", "4.3", "4.2"],
         packagePlaceholder: "ggplot2",
-    },
-    {
-        value: "rust",
-        label: "Rust",
-        Icon: RustIcon,
-        versions: ["stable", "nightly"],
-        packagePlaceholder: "serde 1.0",
     },
 ];
 
@@ -462,8 +454,8 @@ type FormState = {
 
 const INITIAL_STATE: FormState = {
     name: "",
-    language: "python",
-    language_version: "3.11",
+    language: LANGUAGES[0].value,
+    language_version: LANGUAGES[0].versions[0],
     packageSearch: "",
     packages: [],
     file_structure: [],
