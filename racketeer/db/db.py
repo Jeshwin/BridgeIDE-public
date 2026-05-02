@@ -137,7 +137,8 @@ async def get_project_by_slug(pool: asyncpg.Pool, slug: str) -> dict | None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            SELECT id, name, slug, container_name, working_dir, docker_image, status
+            SELECT id, name, slug, container_name, working_dir, docker_image,
+                   status, course_id, assignment_id
             FROM projects
             WHERE slug = $1
             """,
@@ -153,4 +154,6 @@ async def get_project_by_slug(pool: asyncpg.Pool, slug: str) -> dict | None:
         "working_dir": row["working_dir"] or "/workspace",
         "docker_image": row["docker_image"],
         "status": row["status"],
+        "course_id": row["course_id"],
+        "assignment_id": row["assignment_id"],
     }

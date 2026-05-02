@@ -10,7 +10,7 @@ from racketeer.models.project import Project
 import socketio
 from typing import Dict, Optional, Any, Set
 
-from racketeer.services import container_lifecycle, redis_store
+from racketeer.services import container_lifecycle, redis_store, role_resolver
 from racketeer.services.container_lifecycle import ContainerLifecycleError
 from racketeer.services.container_service import ContainerService
 from racketeer.services.file_service import FileService
@@ -105,20 +105,6 @@ class WebSocketAdapter:
                 user_id
             )  # hash user_id → one of N preset hex colors
 
-            # Determine instructor status from JWT claim, falling back to DB lookup
-            is_teacher = bool(payload.get("is_teacher", False))
-            if not is_teacher:
-                db_pool = self.app["db"] if self.app and "db" in self.app else None
-                if db_pool:
-                    is_teacher = await get_user_is_teacher(db_pool, user_id)
-
-            self.socket_users[sid] = {
-                "user_id": user_id,
-                "display_name": display_name,
-                "color": color,
-                "is_teacher": is_teacher,
-            }
-
             # Extract project from query parameters
             query_string = environ.get("QUERY_STRING", "")
             params = dict(
@@ -128,37 +114,58 @@ class WebSocketAdapter:
 
             logger.info(f"Client connecting: {sid}, project: {project_name}")
 
-            # Validate project exists — check static registry first, then DB
+            # Validate project exists — check static registry first, then DB.
+            # Always fetch the DB row when available so we can read course_id for
+            # role resolution below (even if the project is already in the registry).
+            db_pool = self.app["db"] if self.app and "db" in self.app else None
+            project_row: dict | None = None
+            if db_pool is not None:
+                project_row = await get_project_by_slug(db_pool, project_name)
+
             if not self.project_registry.project_exists(project_name):
-                db_pool = self.app["db"] if self.app and "db" in self.app else None
-                if db_pool is not None:
-                    row = await get_project_by_slug(db_pool, project_name)
-                    if row:
-                        project = Project(
-                            name=row["slug"],
-                            container_name=row["container_name"],
-                            image=row["docker_image"],
-                        )
-                        self.project_registry.register_project(project_name, project)
-                        logger.info(
-                            f"Registered dynamic project from DB: {project_name}"
-                        )
-                    else:
-                        logger.warning(f"Invalid project: {project_name}")
-                        await self.sio.emit(
-                            "folderError",
-                            f"Project '{project_name}' not found",
-                            room=sid,
-                        )
-                        await self.sio.disconnect(sid)
-                        return False
+                if project_row:
+                    project = Project(
+                        name=project_row["slug"],
+                        container_name=project_row["container_name"],
+                        image=project_row["docker_image"],
+                    )
+                    self.project_registry.register_project(project_name, project)
+                    logger.info(
+                        f"Registered dynamic project from DB: {project_name}"
+                    )
                 else:
                     logger.warning(f"Invalid project: {project_name}")
                     await self.sio.emit(
-                        "folderError", f"Project '{project_name}' not found", room=sid
+                        "folderError",
+                        f"Project '{project_name}' not found",
+                        room=sid,
                     )
                     await self.sio.disconnect(sid)
                     return False
+
+            # Determine instructor status. For projects tied to a Canvas course,
+            # ask Doorman (which checks Canvas enrollments) so the role is per-course
+            # and reflects current Canvas state. For projects without a course_id
+            # (dev/playground), fall back to the users.is_teacher flag.
+            settings_obj = (
+                self.app["settings"] if self.app and "settings" in self.app else None
+            )
+            course_id = project_row.get("course_id") if project_row else None
+            if course_id is not None and settings_obj is not None:
+                is_teacher = await role_resolver.is_teacher_for_course(
+                    token, int(course_id), settings_obj.doorman_url
+                )
+            elif db_pool is not None:
+                is_teacher = await get_user_is_teacher(db_pool, user_id)
+            else:
+                is_teacher = False
+
+            self.socket_users[sid] = {
+                "user_id": user_id,
+                "display_name": display_name,
+                "color": color,
+                "is_teacher": is_teacher,
+            }
 
             # Store project association
             self.socket_projects[sid] = project_name

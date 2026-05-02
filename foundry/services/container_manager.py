@@ -98,6 +98,13 @@ class ContainerManager:
                 network=network_name,
                 security_opt=["no-new-privileges:true"],
                 cap_drop=["ALL"],
+                cap_add=[
+                    "DAC_OVERRIDE",
+                    "DAC_READ_SEARCH",
+                    "CHOWN",
+                    "FOWNER",
+                    "FSETID",
+                ],
                 labels={
                     "bridgeide.project_id": project_id,
                     "bridgeide.managed": "true",

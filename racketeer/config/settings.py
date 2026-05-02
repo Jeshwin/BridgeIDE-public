@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     canvas_base_url: str = ""
     node_id: str = "local"
 
+    # Doorman service URL (used for resolving per-course teacher role at socket connect)
+    doorman_url: str = "http://doorman:3334"
+
     # Terminal defaults
     default_terminal_rows: int = 30
     default_terminal_cols: int = 80
