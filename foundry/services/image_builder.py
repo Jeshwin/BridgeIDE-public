@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 # Base images per language/version
 _BASE_IMAGES: dict[str, dict[str, str]] = {
     "python": {
+        "3.13": "python:3.13-slim",
         "3.12": "python:3.12-slim",
         "3.11": "python:3.11-slim",
         "3.10": "python:3.10-slim",
@@ -27,6 +28,7 @@ _BASE_IMAGES: dict[str, dict[str, str]] = {
         "18": "node:18-slim",
     },
     "c": {
+        "C23": "gcc:14-bookworm",
         "C17": "gcc:14-bookworm",
         "C11": "gcc:14-bookworm",
         "C99": "gcc:14-bookworm",
@@ -35,16 +37,22 @@ _BASE_IMAGES: dict[str, dict[str, str]] = {
         "C++23": "gcc:14-bookworm",
         "C++20": "gcc:14-bookworm",
         "C++17": "gcc:14-bookworm",
+        "C++14": "gcc:14-bookworm",
+        "C++11": "gcc:14-bookworm",
     },
     "java": {
-        "21": "eclipse-temurin:21-jdk-alpine",
-        "17": "eclipse-temurin:17-jdk-alpine",
-        "11": "eclipse-temurin:11-jdk-alpine",
+        "21": "eclipse-temurin:21-jdk",
+        "17": "eclipse-temurin:17-jdk",
+        "11": "eclipse-temurin:11-jdk",
     },
     "r": {
         "4.4": "r-base:4.4",
         "4.3": "r-base:4.3",
         "4.2": "r-base:4.2",
+    },
+    "rust": {
+        "stable": "rust:1-slim-bookworm",
+        "nightly": "rustlang/rust:nightly-bookworm-slim",
     },
 }
 
@@ -92,6 +100,13 @@ def _package_install_lines(language: str, packages: list[dict]) -> list[str]:
     if language == "java":
         logger.warning(
             "Java package installs require pom.xml — skipping %d package(s)",
+            len(names_versions),
+        )
+        return []
+
+    if language == "rust":
+        logger.warning(
+            "Rust package installs require Cargo.toml — skipping %d package(s)",
             len(names_versions),
         )
         return []
@@ -296,7 +311,10 @@ class ImageBuilder:
             )
 
             loop = asyncio.get_event_loop()
-            await loop.run_in_executor(None, self._sync_build, tar_context, image_tag)
+            await asyncio.wait_for(
+                loop.run_in_executor(None, self._sync_build, tar_context, image_tag),
+                timeout=600,
+            )
 
             await update_environment_build_status(
                 pool, environment_id, "ready", docker_image=image_tag

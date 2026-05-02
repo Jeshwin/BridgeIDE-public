@@ -117,6 +117,12 @@ class TestPackageInstallLines:
         lines = _package_install_lines("java", pkgs)
         assert lines == []
 
+    def test_rust_packages_skipped(self):
+        """Rust packages return an empty list (require Cargo.toml)."""
+        pkgs = [{"name": "serde", "version": "1.0"}]
+        lines = _package_install_lines("rust", pkgs)
+        assert lines == []
+
     def test_empty_packages(self):
         """Empty list returns empty list."""
         assert _package_install_lines("python", []) == []
@@ -229,6 +235,59 @@ class TestGenerateDockerfile:
             has_workspace_files=False,
         )
         assert 'ENV BRIDGE_TEST_ENTRYPOINT="/bridge/test/start.sh"' in df
+
+    def test_rust_dockerfile(self):
+        """Rust stable maps to rust:1-slim-bookworm."""
+        df = _generate_dockerfile(
+            language="rust",
+            language_version="stable",
+            packages=[],
+            file_structure=[],
+            scripts={},
+            has_bridge=False,
+            has_workspace_files=False,
+        )
+        assert "FROM rust:1-slim-bookworm" in df
+
+    def test_java_uses_non_alpine(self):
+        """Java base must include useradd + bash; verify the -alpine suffix is gone."""
+        df = _generate_dockerfile(
+            language="java",
+            language_version="21",
+            packages=[],
+            file_structure=[],
+            scripts={},
+            has_bridge=False,
+            has_workspace_files=False,
+        )
+        assert "FROM eclipse-temurin:21-jdk" in df
+        assert "alpine" not in df
+
+    def test_python_313_supported(self):
+        """Python 3.13 is in the base-image map."""
+        df = _generate_dockerfile(
+            language="python",
+            language_version="3.13",
+            packages=[],
+            file_structure=[],
+            scripts={},
+            has_bridge=False,
+            has_workspace_files=False,
+        )
+        assert "FROM python:3.13-slim" in df
+
+    def test_cpp_11_supported(self):
+        """C++11 is mapped (was missing from backend before this fix)."""
+        df = _generate_dockerfile(
+            language="cpp",
+            language_version="C++11",
+            packages=[],
+            file_structure=[],
+            scripts={},
+            has_bridge=False,
+            has_workspace_files=False,
+        )
+        assert "FROM gcc:14-bookworm" in df
 
 
 # ===================================================================

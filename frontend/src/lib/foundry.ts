@@ -120,6 +120,17 @@ export async function fetchEnvironments(): Promise<Environment[]> {
     return r.json();
 }
 
+export async function fetchEnvironment(envId: string): Promise<Environment> {
+    const r = await fetch(`${API.foundry}/api/environments/${envId}`, {
+        headers: {...authHeaders(), "Content-Type": "application/json"},
+    });
+    if (!r.ok)
+        throw new Error(
+            r.status === 401 ? "Sign in again" : "Failed to load environment"
+        );
+    return r.json();
+}
+
 export async function fetchAssignmentEnvironment(
     courseId: number,
     assignmentId: number

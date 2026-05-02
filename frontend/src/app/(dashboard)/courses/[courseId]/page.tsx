@@ -94,7 +94,7 @@ function SetEnvironmentPopover({
                   key={env.id}
                   value={env.name}
                   onSelect={() => handleSelect(env.id)}
-                  disabled={saving}
+                  disabled={saving || env.build_status !== "ready"}
                   className="text-xs gap-2"
                 >
                   <Check
@@ -104,6 +104,15 @@ function SetEnvironmentPopover({
                   <span className="text-muted-foreground shrink-0">
                     {env.language} {env.language_version}
                   </span>
+                  {env.build_status !== "ready" && (
+                    <span
+                      className={`shrink-0 text-[10px] uppercase ${
+                        env.build_status === "failed" ? "text-destructive" : "text-muted-foreground"
+                      }`}
+                    >
+                      {env.build_status}
+                    </span>
+                  )}
                 </CommandItem>
               ))}
             </CommandGroup>

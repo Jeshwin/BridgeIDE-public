@@ -1,11 +1,12 @@
 "use client";
 
-import {ChangeEvent, KeyboardEvent, useRef, useState} from "react";
+import {ChangeEvent, KeyboardEvent, useEffect, useRef, useState} from "react";
 import {
     ChevronDown,
     ChevronRight,
     File,
     Folder,
+    Loader2,
     Lock,
     LockOpen,
     Plus,
@@ -44,6 +45,7 @@ import {
 } from "@/components/icons/languages/icons";
 import {
     createEnvironment,
+    fetchEnvironment,
     type FileEntry,
     type PackageEntry,
     type Scripts,
@@ -521,6 +523,12 @@ function parseFilesIntoTree(files: File[]): FileEntry[] {
 
 // ---- Component ----
 
+type BuildPhase =
+    | {kind: "idle"}
+    | {kind: "submitting"}
+    | {kind: "building"; envId: string; envName: string}
+    | {kind: "failed"; envName: string; reason: string};
+
 export default function CreateEnvironmentButton({
     triggerLabel = "Create Environment",
     onSuccess,
@@ -530,7 +538,7 @@ export default function CreateEnvironmentButton({
 }) {
     const [open, setOpen] = useState(false);
     const [form, setForm] = useState<FormState>(INITIAL_STATE);
-    const [submitting, setSubmitting] = useState(false);
+    const [buildPhase, setBuildPhase] = useState<BuildPhase>({kind: "idle"});
     const [error, setError] = useState<string | null>(null);
 
     // Folder input refs
@@ -602,14 +610,14 @@ export default function CreateEnvironmentButton({
     // ---- Submit ----
 
     async function handleSubmit() {
-        setSubmitting(true);
+        setBuildPhase({kind: "submitting"});
         setError(null);
         try {
             const scripts: Scripts = form.testEntrypoint.trim()
                 ? {entrypoint: form.testEntrypoint.trim()}
                 : null;
 
-            await createEnvironment(
+            const env = await createEnvironment(
                 {
                     name: form.name.trim() || "Untitled Environment",
                     language: form.language,
@@ -621,24 +629,67 @@ export default function CreateEnvironmentButton({
                 },
                 form.workspaceFiles
             );
-            onSuccess?.();
-            setOpen(false);
-            setForm(INITIAL_STATE);
+            setBuildPhase({
+                kind: "building",
+                envId: env.id,
+                envName: env.name,
+            });
         } catch (e) {
+            setBuildPhase({kind: "idle"});
             setError(errMsg(e));
-        } finally {
-            setSubmitting(false);
         }
     }
+
+    // ---- Poll build status while building ----
+
+    useEffect(() => {
+        if (buildPhase.kind !== "building") return;
+        let cancelled = false;
+        const {envId, envName} = buildPhase;
+        const interval = setInterval(async () => {
+            if (cancelled) return;
+            try {
+                const env = await fetchEnvironment(envId);
+                if (cancelled) return;
+                if (env.build_status === "ready") {
+                    clearInterval(interval);
+                    onSuccess?.();
+                    setOpen(false);
+                    setForm(INITIAL_STATE);
+                    setBuildPhase({kind: "idle"});
+                } else if (env.build_status === "failed") {
+                    clearInterval(interval);
+                    setBuildPhase({
+                        kind: "failed",
+                        envName,
+                        reason: "Image build failed. Check the language/version combination and packages.",
+                    });
+                    onSuccess?.();
+                }
+            } catch {
+                // transient network error — keep polling
+            }
+        }, 3000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [buildPhase, onSuccess]);
+
+    const isBuilding = buildPhase.kind === "building";
+    const isFailed = buildPhase.kind === "failed";
+    const isSubmitting = buildPhase.kind === "submitting";
 
     return (
         <Dialog
             open={open}
             onOpenChange={(v) => {
+                if (isBuilding || isSubmitting) return;
                 setOpen(v);
                 if (!v) {
                     setForm(INITIAL_STATE);
                     setError(null);
+                    setBuildPhase({kind: "idle"});
                 }
             }}
         >
@@ -649,11 +700,88 @@ export default function CreateEnvironmentButton({
                 </Button>
             </DialogTrigger>
 
-            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+            <DialogContent
+                className="max-w-3xl max-h-[90vh] overflow-y-auto"
+                onInteractOutside={(e) => {
+                    if (isBuilding || isSubmitting) e.preventDefault();
+                }}
+                onEscapeKeyDown={(e) => {
+                    if (isBuilding || isSubmitting) e.preventDefault();
+                }}
+            >
                 <DialogHeader>
                     <DialogTitle>Create Environment</DialogTitle>
                 </DialogHeader>
 
+                {isBuilding && (
+                    <div className="flex flex-col items-center justify-center gap-3 py-12">
+                        <Loader2 className="size-8 animate-spin text-muted-foreground" />
+                        <p className="text-sm text-center">
+                            Building image for{" "}
+                            <span className="font-medium">
+                                {buildPhase.envName}
+                            </span>
+                            …
+                        </p>
+                        <p className="text-xs text-muted-foreground text-center">
+                            This can take up to a few minutes for new languages.
+                        </p>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                onSuccess?.();
+                                setBuildPhase({kind: "idle"});
+                                setOpen(false);
+                                setForm(INITIAL_STATE);
+                            }}
+                            className="mt-2"
+                        >
+                            Close (build continues in background)
+                        </Button>
+                    </div>
+                )}
+
+                {isFailed && (
+                    <div className="flex flex-col items-center justify-center gap-3 py-12">
+                        <p className="text-sm text-destructive text-center">
+                            Build failed for{" "}
+                            <span className="font-medium">
+                                {buildPhase.envName}
+                            </span>
+                            . {buildPhase.reason}
+                        </p>
+                        <div className="flex gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                    setBuildPhase({kind: "idle"});
+                                    handleSubmit();
+                                }}
+                            >
+                                Try again
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                    onSuccess?.();
+                                    setOpen(false);
+                                    setForm(INITIAL_STATE);
+                                    setBuildPhase({kind: "idle"});
+                                }}
+                            >
+                                Close
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                {!isBuilding && !isFailed && (
+                <>
                 <div className="grid grid-cols-2 gap-6">
                     {/* ---- Left column ---- */}
                     <div className="flex flex-col gap-4">
@@ -902,11 +1030,13 @@ export default function CreateEnvironmentButton({
                     <Button
                         type="button"
                         onClick={handleSubmit}
-                        disabled={submitting}
+                        disabled={isSubmitting}
                     >
-                        {submitting ? "Creating…" : "Create"}
+                        {isSubmitting ? "Creating…" : "Create"}
                     </Button>
                 </DialogFooter>
+                </>
+                )}
             </DialogContent>
         </Dialog>
     );
