@@ -319,6 +319,45 @@ class FileService:
             )
             return {"success": False, "error": error_msg}
 
+    async def search_in_files(
+        self, project_name: str, query: str
+    ) -> Dict[str, Any]:
+        """
+        Search for a text pattern in all files under the project working dir.
+
+        Returns:
+            Dictionary with success status and list of {file, line, text} matches
+        """
+        project = self.project_registry.get_project(project_name)
+        if not project:
+            return {"success": False, "error": f"Project not found: {project_name}"}
+
+        import shlex
+        safe_query = shlex.quote(query)
+        command = f"grep -rn {safe_query} {project.working_dir} 2>/dev/null || true"
+
+        exit_code, stdout, stderr = await self.container_service.exec_command(
+            project_name,
+            ["sh", "-c", command],
+            user="runner",
+        )
+
+        results = []
+        for line in stdout.strip().split("\n"):
+            if not line:
+                continue
+            parts = line.split(":", 2)
+            if len(parts) == 3:
+                file_path = parts[0].replace(project.working_dir + "/", "", 1)
+                try:
+                    results.append(
+                        {"file": file_path, "line": int(parts[1]), "text": parts[2]}
+                    )
+                except ValueError:
+                    pass
+
+        return {"success": True, "data": results}
+
     async def get_duplicate_name(
         self, project_name: str, original_path: str
     ) -> Optional[str]:

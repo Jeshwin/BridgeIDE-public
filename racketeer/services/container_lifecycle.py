@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 # Module-level Docker client — initialized on startup
 docker_client: docker.DockerClient | None = None
 
+_INSTRUCTOR_SETUP_SCRIPT = """
+set -e
+id -u instructor >/dev/null 2>&1 || useradd -r -s /bin/bash -m instructor
+usermod -aG runner instructor 2>/dev/null || true
+chmod -R g+rwX /workspace 2>/dev/null || true
+mkdir -p /bridge/test
+chown -R instructor:instructor /bridge/test 2>/dev/null || true
+chmod -R u+rwx /bridge/test 2>/dev/null || true
+"""
+
 
 class ContainerLifecycleError(Exception):
     def __init__(self, message: str, status_code: int = 500):
@@ -117,6 +127,18 @@ async def start_container(slug: str, settings) -> dict:
                 await asyncio.sleep(0.5)
             else:
                 logger.info(f"Container already running at Docker level: {container_name}")
+
+            # Set up instructor unix user (idempotent — safe to re-run)
+            loop = asyncio.get_event_loop()
+            exec_result = await loop.run_in_executor(
+                None,
+                lambda: container.exec_run(["sh", "-c", _INSTRUCTOR_SETUP_SCRIPT], user="root"),
+            )
+            if exec_result.exit_code != 0:
+                logger.warning(
+                    f"Instructor setup script exited {exec_result.exit_code} for '{container_name}': "
+                    f"{exec_result.output.decode(errors='replace')}"
+                )
         except NotFound:
             raise ContainerLifecycleError(
                 f"Docker container '{container_name}' not found — ensure it was created by Foundry",

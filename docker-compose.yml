@@ -1,46 +1,5 @@
 services:
   # =============================================================================
-  # DATABASE SERVICES
-  # =============================================================================
-
-  # Redis — shared state store for Racketeer container lifecycle coordination
-  redis:
-    image: redis:7-alpine
-    command: redis-server --notify-keyspace-events Ex --save "" --appendonly no
-    ports:
-      - "6379:6379"
-    networks:
-      - infra-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    restart: unless-stopped
-
-  # Unified Database - PostgreSQL for all BridgeIDE services
-  db:
-    image: postgres:16-alpine
-    container_name: bridgeide-db
-    environment:
-      POSTGRES_USER: ${DB_USER:-bridgeide}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-bridgeide_secret}
-      POSTGRES_DB: ${DB_NAME:-bridgeide}
-    volumes:
-      - db-data:/var/lib/postgresql/data
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports:
-      - "5432:5432"
-    networks:
-      - infra-network
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-bridgeide} -d ${DB_NAME:-bridgeide}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # =============================================================================
   # CORE SERVICES
   # =============================================================================
 
@@ -58,7 +17,7 @@ services:
       - DOORMAN_LOG_LEVEL=INFO
       - DOORMAN_JWT_ALGORITHM=HS256
       - DOORMAN_JWT_EXPIRY_HOURS=24
-      - DOORMAN_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
+      - DOORMAN_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}
       - DOORMAN_CORS_ORIGINS=*
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
@@ -70,9 +29,6 @@ services:
       - DEV_AUTH_BYPASS=false
     volumes:
       - ./doorman:/app/doorman
-    depends_on:
-      db:
-        condition: service_healthy
     networks:
       - infra-network
     healthcheck:
@@ -95,7 +51,7 @@ services:
       - FOUNDRY_PORT=3335
       - FOUNDRY_HOST=0.0.0.0
       - FOUNDRY_LOG_LEVEL=INFO
-      - FOUNDRY_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
+      - FOUNDRY_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}
       - FOUNDRY_ENVIRONMENTS_PATH=/app/environments
       - FOUNDRY_PROJECTS_PATH=/app/projects
       - FOUNDRY_DOCKER_SOCKET=unix:///var/run/docker.sock
@@ -110,8 +66,6 @@ services:
       - ./projects:/app/projects
       - environments-data:/app/environments
     depends_on:
-      db:
-        condition: service_healthy
       doorman:
         condition: service_healthy
     networks:
@@ -142,12 +96,13 @@ services:
       - RACKETEER_FOUNDRY_URL=http://foundry:3335
       - DOORMAN_SECRET_KEY=${DOORMAN_SECRET_KEY:-}
       - DOORMAN_TOKEN_ENCRYPTION_KEY=${DOORMAN_TOKEN_ENCRYPTION_KEY:-}
-      - RACKETEER_DATABASE_URL=postgresql://${DB_USER:-bridgeide}:${DB_PASSWORD:-bridgeide_secret}@db:5432/${DB_NAME:-bridgeide}
-      - RACKETEER_REDIS_URL=redis://redis:6379
+      - RACKETEER_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT:-5432}/${DB_NAME}
+      - RACKETEER_REDIS_URL=${REDIS_URL}
       - RACKETEER_IDLE_TIMEOUT_SECONDS=600
       - RACKETEER_DUE_DATE_POLL_INTERVAL_SECONDS=300
       - RACKETEER_CANVAS_BASE_URL=${CANVAS_BASE_URL:-http://http://ec2-3-147-146-167.us-east-2.compute.amazonaws.com}
-      - RACKETEER_NODE_ID=local
+      - RACKETEER_NODE_ID=${RACKETEER_NODE_ID:-local}
+      - RACKETEER_SERVER_ADDR=${RACKETEER_SERVER_ADDR:-localhost:3333}
       - RACKETEER_HEARTBEAT_INTERVAL_SECONDS=60
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -156,8 +111,6 @@ services:
       doorman:
         condition: service_healthy
       foundry:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     networks:
       - infra-network
@@ -230,8 +183,6 @@ services:
 # VOLUMES
 # =============================================================================
 volumes:
-  db-data:
-    driver: local
   environments-data:
     driver: local
 

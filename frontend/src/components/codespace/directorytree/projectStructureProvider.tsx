@@ -52,6 +52,18 @@ export const ProjectStructureProvider = ({children}: {children: ReactNode}) => {
             }
             setLoading(false);
         });
+
+        const handleFileTreeUpdate = (structure: string[]) => {
+            dispatch({
+                type: "rollback",
+                prevState: parseProjectStructure(structure),
+                itemPath: "",
+            });
+        };
+        socket.on("fileTreeUpdate", handleFileTreeUpdate);
+        return () => {
+            socket.off("fileTreeUpdate", handleFileTreeUpdate);
+        };
     }, [socket]);
 
     const projectStructureDispatch = useCallback(

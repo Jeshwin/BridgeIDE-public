@@ -25,6 +25,17 @@ container_service = None
 terminal_service = None
 
 
+async def _node_heartbeat(settings) -> None:
+    """Re-register this node's address in Redis every 60s so the TTL stays fresh."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await redis_store.register_node(settings.node_id, settings.server_addr)
+        except Exception as e:
+            logger = get_logger()
+            logger.warning(f"Node heartbeat failed: {e}")
+
+
 async def create_app():
     """
     Create and configure the application.
@@ -95,12 +106,16 @@ async def create_app():
         await redis_store.init_redis(s.redis_url)
         await init_lifecycle_pool(s.database_url)
         container_lifecycle.init_docker_client(s.docker_socket)
+        await redis_store.register_node(s.node_id, s.server_addr)
         app["bg_tasks"] = [
             asyncio.create_task(
                 idle_monitor.run_idle_monitor(s), name="idle_monitor"
             ),
             asyncio.create_task(
                 due_date_monitor.run_due_date_monitor(s), name="due_date_monitor"
+            ),
+            asyncio.create_task(
+                _node_heartbeat(s), name="node_heartbeat"
             ),
         ]
 

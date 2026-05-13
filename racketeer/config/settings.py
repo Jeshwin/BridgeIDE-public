@@ -34,9 +34,11 @@ class Settings(BaseSettings):
     due_date_poll_interval_seconds: int = 300
     canvas_base_url: str = ""
     node_id: str = "local"
+    server_addr: str = "localhost:3333"
 
-    # Doorman service URL (used for resolving per-course teacher role at socket connect)
+    # Service URLs
     doorman_url: str = "http://doorman:3334"
+    foundry_url: str = "http://foundry:3335"
 
     # Terminal defaults
     default_terminal_rows: int = 30

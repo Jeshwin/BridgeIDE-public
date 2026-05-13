@@ -1,153 +1,95 @@
-import {ChangeSet, Extension} from "@codemirror/state";
-import {EditorView, ViewPlugin, ViewUpdate} from "@codemirror/view";
-import {
-    collab,
-    getSyncedVersion,
-    sendableUpdates,
-    receiveUpdates,
-    Update,
-} from "@codemirror/collab";
+import {Extension} from "@codemirror/state";
+import {EditorState} from "@codemirror/state";
 import {Socket} from "socket.io-client";
+import * as Y from "yjs";
+import {yCollab} from "y-codemirror.next";
+import {Awareness} from "y-protocols/awareness";
 import {setCursorEffect, removeCursorEffect} from "./remoteCursors";
-
-class CollabPlugin {
-    private pushing = false;
-    private destroyed = false;
-
-    private _onPullUpdates: (data: {
-        file_path: string;
-        version: number;
-        updates: Array<{changes: any; clientID: string}>;
-    }) => void;
-
-    private _onCursorUpdate: (data: {
-        file_path: string;
-        user_id: string;
-        display_name: string;
-        color: string;
-        anchor: number;
-        head: number;
-    }) => void;
-
-    private _onRemoveCursor: (data: {user_id: string}) => void;
-
-    constructor(
-        private view: EditorView,
-        private filePath: string,
-        private socket: Socket
-    ) {
-        this._onPullUpdates = (data) => {
-            if (data.file_path !== this.filePath || this.destroyed) return;
-            const updates: Update[] = data.updates.map((u) => ({
-                changes: ChangeSet.fromJSON(u.changes),
-                clientID: u.clientID ?? "peer",
-            }));
-            this.view.dispatch(receiveUpdates(this.view.state, updates));
-        };
-
-        this._onCursorUpdate = (data) => {
-            if (data.file_path !== this.filePath || this.destroyed) return;
-            this.view.dispatch({
-                effects: setCursorEffect.of({
-                    user_id: data.user_id,
-                    display_name: data.display_name,
-                    color: data.color,
-                    anchor: data.anchor,
-                    head: data.head,
-                }),
-            });
-        };
-
-        this._onRemoveCursor = (data) => {
-            if (this.destroyed) return;
-            this.view.dispatch({
-                effects: removeCursorEffect.of({user_id: data.user_id}),
-            });
-        };
-
-        socket.on("pullUpdates", this._onPullUpdates);
-        socket.on("cursorUpdate", this._onCursorUpdate);
-        socket.on("removeCursor", this._onRemoveCursor);
-    }
-
-    update(update: ViewUpdate) {
-        if (update.docChanged) this.push();
-        if (update.selectionSet) this.sendCursor();
-    }
-
-    private async push() {
-        if (this.pushing || this.destroyed) return;
-        const updates = sendableUpdates(this.view.state);
-        if (!updates.length) return;
-
-        this.pushing = true;
-        const version = getSyncedVersion(this.view.state);
-
-        const serialized = updates.map((u) => ({
-            changes: u.changes.toJSON(),
-            clientID: u.clientID,
-        }));
-
-        const result = await new Promise<{
-            accepted: boolean;
-            version?: number;
-            updates?: any[];
-        }>((resolve) =>
-            this.socket.emit(
-                "pushUpdates",
-                this.filePath,
-                version,
-                serialized,
-                resolve
-            )
-        );
-
-        this.pushing = false;
-
-        if (!result.accepted && result.updates?.length) {
-            const missed: Update[] = result.updates.map((u: any) => ({
-                changes: ChangeSet.fromJSON(u.changes),
-                clientID: u.clientID ?? "server",
-            }));
-            this.view.dispatch(receiveUpdates(this.view.state, missed));
-            setTimeout(() => this.push(), 0);
-            return;
-        }
-
-        if (sendableUpdates(this.view.state).length) {
-            setTimeout(() => this.push(), 100);
-        }
-    }
-
-    private sendCursor() {
-        const sel = this.view.state.selection.main;
-        this.socket.emit(
-            "cursorUpdate",
-            this.filePath,
-            sel.anchor,
-            sel.head
-        );
-    }
-
-    destroy() {
-        this.destroyed = true;
-        this.socket.off("pullUpdates", this._onPullUpdates);
-        this.socket.off("cursorUpdate", this._onCursorUpdate);
-        this.socket.off("removeCursor", this._onRemoveCursor);
-    }
-}
+import {EditorView} from "@codemirror/view";
 
 export function collabExtension(
     filePath: string,
-    startVersion: number,
-    socket: Socket
+    initialDoc: Uint8Array,
+    socket: Socket,
+    userId: string,
+    displayName: string,
+    color: string,
+    isReadOnly: boolean,
+    view?: EditorView
 ): Extension {
-    const plugin = ViewPlugin.fromClass(
-        class extends CollabPlugin {
-            constructor(view: EditorView) {
-                super(view, filePath, socket);
-            }
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText("content");
+    const awareness = new Awareness(ydoc);
+
+    Y.applyUpdate(ydoc, initialDoc, "remote");
+
+    awareness.setLocalStateField("user", {id: userId, name: displayName, color});
+
+    // Receive Yjs updates from server → apply locally (origin="remote" prevents echo)
+    const onYjsUpdate = (data: {file_path: string; update: number[]}) => {
+        if (data.file_path !== filePath) return;
+        Y.applyUpdate(ydoc, new Uint8Array(data.update), "remote");
+    };
+
+    // Receive awareness state from peers
+    const onYjsAwareness = (data: {
+        file_path: string;
+        client_id: string;
+        state: {cursor?: {anchor: number; head: number}};
+    }) => {
+        if (data.file_path !== filePath || !view) return;
+        if (data.state?.cursor) {
+            view.dispatch({
+                effects: setCursorEffect.of({
+                    user_id: data.client_id,
+                    display_name: data.client_id,
+                    color: "#888",
+                    anchor: data.state.cursor.anchor,
+                    head: data.state.cursor.head,
+                }),
+            });
         }
-    );
-    return [collab({startVersion}), plugin];
+    };
+
+    const onYjsAwarenessRemove = (data: {file_path: string; client_id: string}) => {
+        if (data.file_path !== filePath || !view) return;
+        view.dispatch({effects: removeCursorEffect.of({user_id: data.client_id})});
+    };
+
+    socket.on("yjs-update", onYjsUpdate);
+    socket.on("yjs-awareness", onYjsAwareness);
+    socket.on("yjs-awareness-remove", onYjsAwarenessRemove);
+
+    // Send local Yjs updates to server
+    ydoc.on("update", (update: Uint8Array, origin: unknown) => {
+        if (origin === "remote") return;
+        socket.emit("yjs_update", filePath, Array.from(update));
+    });
+
+    // Send cursor awareness on selection change
+    awareness.on("change", () => {
+        if (!view) return;
+        const sel = view.state.selection.main;
+        socket.emit("yjs_awareness", filePath, {
+            cursor: {anchor: sel.anchor, head: sel.head},
+        });
+    });
+
+    const extensions: Extension[] = [yCollab(ytext, awareness)];
+
+    if (isReadOnly) {
+        extensions.push(EditorState.readOnly.of(true));
+    }
+
+    // Cleanup on extension destruction — attach listeners to the ydoc so they
+    // can be removed when the editor unmounts via a custom ViewPlugin if needed.
+    // For now, callers should call collabCleanup() on unmount.
+    (ydoc as any)._bridgeCleanup = () => {
+        socket.off("yjs-update", onYjsUpdate);
+        socket.off("yjs-awareness", onYjsAwareness);
+        socket.off("yjs-awareness-remove", onYjsAwarenessRemove);
+        ydoc.destroy();
+    };
+
+    return extensions;
 }

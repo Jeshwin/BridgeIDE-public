@@ -107,6 +107,38 @@ async def is_readonly(slug: str) -> bool:
     return bool(result)
 
 
+async def register_node(node_id: str, addr: str, ttl: int = 120) -> None:
+    """Register this node's address so other nodes can proxy to it."""
+    await _client.setex(f"node:{node_id}:addr", ttl, addr)
+
+
+async def get_node_addr(node_id: str) -> str | None:
+    """Return the addr string for a node, or None if not found/expired."""
+    return await _client.get(f"node:{node_id}:addr")
+
+
+async def claim_project(project_name: str, node_id: str, ttl: int = 86400) -> bool:
+    """
+    Atomically claim ownership of a project container for this node.
+
+    Returns True if this node claimed it, False if another node already owns it.
+    """
+    result = await _client.set(
+        f"project:{project_name}:owner", node_id, nx=True, ex=ttl
+    )
+    return result is True
+
+
+async def get_project_owner(project_name: str) -> str | None:
+    """Return the node_id that owns this project container."""
+    return await _client.get(f"project:{project_name}:owner")
+
+
+async def release_project(project_name: str) -> None:
+    """Release project ownership when the container stops."""
+    await _client.delete(f"project:{project_name}:owner")
+
+
 async def subscribe_to_expirations(callback) -> None:
     """
     Subscribe to Redis keyspace expiry events.
